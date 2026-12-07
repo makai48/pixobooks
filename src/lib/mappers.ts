@@ -47,6 +47,7 @@ import {
   type TransactionAllowancePolicy,
 } from "@/types";
 import { receiptHeaderHint } from "@/lib/businessClues";
+import { personLabel } from "@/lib/personIdentity";
 
 const n = (v: unknown, d = 0) => (v == null ? d : Number(v));
 
@@ -115,7 +116,7 @@ export function mapStockAdjustment(r: DbRow): StockAdjustment {
     reason: r.reason,
     adjustmentDate: r.adjustment_date,
     createdBy: r.created_by,
-    createdByName: r.created_by_name,
+    createdByName: personLabel(r.created_by_name, r.created_by),
     createdAt: r.created_at,
   };
 }
@@ -135,7 +136,7 @@ export function mapDailyBalancing(r: DbRow): DailyBalancing {
     bankDepositId: r.bank_deposit_id,
     notes: r.notes,
     createdBy: r.created_by,
-    createdByName: r.created_by_name,
+    createdByName: personLabel(r.created_by_name, r.created_by),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -161,7 +162,7 @@ export function mapSale(r: DbRow): Sale {
     number: r.number,
     createdAt: r.created_at,
     cashierId: r.cashier_id,
-    cashierName: r.cashier_name,
+    cashierName: personLabel(r.cashier_name, r.cashier_id),
     customerId: r.customer_id,
     customerName: r.customer_name,
     lines: r.lines || [],
@@ -184,7 +185,9 @@ export function mapSale(r: DbRow): Sale {
     branchId: r.branch_id || null,
     voidedAt: r.voided_at || null,
     voidedBy: r.voided_by || null,
-    voidedByName: r.voided_by_name || null,
+    voidedByName: r.voided_by_name
+      ? personLabel(r.voided_by_name, r.voided_by) || null
+      : null,
     voidReason: r.void_reason || null,
   };
 }
@@ -196,7 +199,7 @@ export function mapSalePayment(r: DbRow): SalePayment {
     amount: n(r.amount),
     paymentMethod: r.payment_method,
     receivedBy: r.received_by,
-    receivedByName: r.received_by_name,
+    receivedByName: personLabel(r.received_by_name, r.received_by),
     notes: r.notes,
     createdAt: r.created_at,
   };
@@ -207,7 +210,7 @@ export function mapHeldTicket(r: DbRow): HeldTicket {
     id: r.id,
     label: r.label,
     cashierId: r.cashier_id,
-    cashierName: r.cashier_name,
+    cashierName: personLabel(r.cashier_name, r.cashier_id),
     customerId: r.customer_id,
     customerName: r.customer_name,
     lines: r.lines || [],
@@ -228,7 +231,7 @@ export function mapExpense(r: DbRow): Expense {
     vendor: r.vendor,
     notes: r.notes,
     createdBy: r.created_by,
-    createdByName: r.created_by_name || "—",
+    createdByName: personLabel(r.created_by_name, r.created_by) || "—",
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     branchId: r.branch_id || null,
@@ -269,7 +272,7 @@ export function mapPO(r: DbRow): PurchaseOrder {
     expectedDate: r.expected_date,
     notes: r.notes,
     createdBy: r.created_by,
-    createdByName: r.created_by_name || "—",
+    createdByName: personLabel(r.created_by_name, r.created_by) || "—",
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     receivedAt: r.received_at,
@@ -592,7 +595,7 @@ export function mapAttendance(r: DbRow): AttendanceRecord {
   return {
     id: r.id,
     employeeId: r.employee_id,
-    employeeName: r.employee_name,
+    employeeName: personLabel(r.employee_name, r.employee_id),
     date: r.date,
     status: r.status || "present",
     hours: n(r.hours, 8),

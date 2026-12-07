@@ -6,6 +6,7 @@ import { ATTENDANCE_META } from "@/types";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { withBusiness, currentBusinessId } from "@/lib/tenant";
 import { localISODate } from "@/lib/utils";
+import { samePerson } from "@/lib/personIdentity";
 import { syncStaffAllowancesForAttendance } from "./useStaffAllowances";
 
 /** Automatic attendance validation requires at least this many transactions. */
@@ -71,7 +72,7 @@ export function useEmployeeTransactionDays(
       const counts: Record<string, number> = {};
       for (const row of data || []) {
         const matchesId = row.cashier_id && row.cashier_id === employeeId;
-        const matchesName = nameKey(String(row.cashier_name || "")) === nameKey(employeeName);
+        const matchesName = samePerson(String(row.cashier_name || ""), employeeName);
         if (!matchesId && !matchesName) continue;
         const day = localISODate(String(row.created_at));
         if (day < fromDate || day > toDate) continue;
@@ -176,8 +177,6 @@ export async function autoValidateAttendanceFromSales(opts: {
   const employeeId = opts.employeeId;
   if (!employeeId) return false;
   const today = localISODate(new Date());
-  const nameKey = (value: string) =>
-    (value || "").trim().replace(/\s+/g, " ").toLowerCase();
 
   let q = supabase
     .from("sales")
@@ -192,7 +191,7 @@ export async function autoValidateAttendanceFromSales(opts: {
   const count = (data || []).filter(
     (row) =>
       row.cashier_id === employeeId ||
-      nameKey(String(row.cashier_name || "")) === nameKey(employeeName)
+      samePerson(String(row.cashier_name || ""), employeeName)
   ).length;
   if (count < ATTENDANCE_AUTO_MIN_TRANSACTIONS) return false;
 

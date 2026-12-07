@@ -15,8 +15,10 @@ import {
 import { useItems } from "@/hooks/useItems";
 import { useCustomers } from "@/hooks/useCustomers";
 import { useShopSettings } from "@/hooks/useShopSettings";
+import { useEmployees } from "@/hooks/useEmployees";
 import { DEFAULT_DATE_FORMAT, setActiveDateFormat } from "@/lib/dateFormat";
 import { setActiveNumberFormat } from "@/lib/numberFormat";
+import { setActivePersonDirectory } from "@/lib/personIdentity";
 import { useUoms } from "@/hooks/useUoms";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
 import { useBranches } from "@/hooks/useBranches";
@@ -84,6 +86,12 @@ export default function AppLayout() {
     grouping: shopSettings?.digitGrouping,
     currency: shopSettings?.currency,
   });
+  // And so is the person register: every row that snapshots a person's name
+  // (sales, expenses, attendance, stock) is read through one identity directory,
+  // so "Sheillah K", "Sheillah Kukundakwe" and her email are one person with one
+  // current label. Set here, once, for every route.
+  const { data: personRegister } = useEmployees();
+  setActivePersonDirectory(personRegister);
 
   useEffect(() => {
     if (businesses.length === 0) return;

@@ -267,3 +267,12 @@ available for other deliberate uses, but Sales does not opt into them.
 - Logo and avatar marks stay circular and use `object-fit: cover`.
 - Keep copy generic and business-focused — no print-shop branding.
 - Verify at <768px, 768–1023px, 1024–1279px and ≥1280px, in light and dark.
+- **An error toast must say what actually failed.** PostgREST failures arrive as
+  `{ message, details, hint, code }` objects, so `err instanceof Error ? ... :
+  "Failed"` prints a useless `Failed`. Use `toErrorMessage(err, fallback)` and
+  keep the real reason (constraint name, SQLSTATE) in the message or the row.
+- **A committed write is never reported as a failure.** Refreshing the live
+  ledger/caches after a save is cosmetic; if that refresh throws, keep the saved
+  figures on screen and show success (or "saved, refresh pending"), never an
+  error. Bulk uploads report per-row reasons and keep applying the rest of the
+  sheet.

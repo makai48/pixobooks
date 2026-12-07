@@ -11,6 +11,7 @@ import "@/styles/auth.css";
 const Login = lazy(() => import("@/pages/Login"));
 const Register = lazy(() => import("@/pages/Register"));
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
+const DashboardPosRedesign = lazy(() => import("@/pages/DashboardPosRedesign"));
 const HeldTickets = lazy(() => import("@/pages/HeldTickets"));
 const Inventory = lazy(() => import("@/pages/Inventory"));
 const Customers = lazy(() => import("@/pages/Customers"));
@@ -108,6 +109,7 @@ export default function App() {
           }
         >
           <Route index element={<Suspense fallback={<PageFallback />}><Dashboard /></Suspense>} />
+          <Route path="pos-redesign" element={<Suspense fallback={<PageFallback />}><DashboardPosRedesign /></Suspense>} />
           <Route path="held" element={<Suspense fallback={<PageFallback />}><HeldTickets /></Suspense>} />
           <Route path="quotes" element={<Suspense fallback={<PageFallback />}><Quotes /></Suspense>} />
           <Route path="inventory" element={<Suspense fallback={<PageFallback />}><Inventory /></Suspense>} />

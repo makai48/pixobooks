@@ -30,6 +30,7 @@ import { useEmployees } from "@/hooks/useEmployees";
 import { useAuth } from "@/hooks/useAuth";
 import { cn, download, formatCurrency, formatCompactCurrency, formatNumber, localISODate, todayISO } from "@/lib/utils";
 import { byTransactionDateDesc, inDayRange } from "@/lib/salesReport";
+import { buildPersonDirectory } from "@/lib/personIdentity";
 import { DEFAULT_DATE_FORMAT, formatDateByPreference, formatDateTimeByPreference } from "@/lib/dateFormat";
 import {
   DEFAULT_WEEK_START,
@@ -97,6 +98,23 @@ export default function SalesReport() {
     }
     return byKey;
   }, [sales, employees]);
+
+  // Rows show one canonical name per person, but people still search by the
+  // old spelling or the email they know. Keep every registered alias
+  // searchable, keyed by identity.
+  const personDirectory = useMemo(() => buildPersonDirectory(employees), [employees]);
+  const aliasesByPerson = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of employees) {
+      const k = personDirectory.key(e.name, e.id);
+      const aliases = [e.name, e.fullName, e.email]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      map.set(k, `${map.get(k) || ""} ${aliases}`);
+    }
+    return map;
+  }, [employees, personDirectory]);
 
   const cashiers = useMemo(
     () => ["all", ...Array.from(cashierDisplay.values())],
@@ -195,17 +213,20 @@ export default function SalesReport() {
       if (cashier !== "all" && canonCashierKey(s.cashierName) !== canonCashierKey(cashier)) return false;
       if (q) {
         const query = q.toLowerCase();
+        const personAliases =
+          aliasesByPerson.get(personDirectory.key(s.cashierName, s.cashierId)) || "";
         return (
           s.number.toLowerCase().includes(query) ||
           (s.customerName || "").toLowerCase().includes(query) ||
-          s.cashierName.toLowerCase().includes(query)
+          s.cashierName.toLowerCase().includes(query) ||
+          personAliases.includes(query)
         );
       }
       return true;
     });
     // Always present newest transaction first, regardless of query order.
     return rows.sort(byTransactionDateDesc);
-  }, [sales, q, from, to, method, status, cashier]);
+  }, [sales, q, from, to, method, status, cashier, aliasesByPerson, personDirectory]);
 
   /** Voided rows matching the current filters but hidden by the toggle. */
   const hiddenVoidedCount = useMemo(

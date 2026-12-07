@@ -13,7 +13,7 @@ import {
 } from "@/hooks/useStockAdjustments";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
-import { cn, download, formatCurrency, formatDate, formatMoney, localISODate, todayISO } from "@/lib/utils";
+import { cn, download, formatCurrency, formatDate, formatMoney, localISODate, todayISO, toErrorMessage } from "@/lib/utils";
 import { formatMonthByPreference } from "@/lib/dateFormat";
 import {
   buildWorksheetRows,
@@ -1224,7 +1224,7 @@ function WorksheetUploadModal({
           } catch (err) {
             const { isOfflineQueuedError } = await import("@/hooks/useOfflineQueue");
             if (isOfflineQueuedError(err)) queued++;
-            else failed.push({ ref: p.item.sku || p.item.name, reason: err instanceof Error ? err.message : "Failed" });
+            else failed.push({ ref: p.item.sku || p.item.name, reason: toErrorMessage(err, "Failed") });
           }
         }
       }
@@ -1440,7 +1440,7 @@ function StockAdjustModal({
         onClose();
         return;
       }
-      toast.error(err instanceof Error ? err.message : "Failed");
+      toast.error(toErrorMessage(err, "Failed"));
     }
   };
 

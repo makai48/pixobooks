@@ -38,7 +38,7 @@ import {
   useLiveOpeningBalance,
 } from "@/hooks/useDailyBalancing";
 import { useClientReceivablesTotals } from "@/hooks/useClients";
-import { cn, formatCurrency, formatDate, formatDateTime, formatMoney, todayISO, localISODate } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatDateTime, formatMoney, todayISO, localISODate, toErrorMessage } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
 import AmountInput from "@/components/ui/AmountInput";
 import GlassDatePicker from "@/components/ui/GlassDatePicker";
@@ -851,8 +851,11 @@ function DailyBalancingModal({ onClose, currency, actor }: {
         `Cannot deposit more than current till (${formatCurrency(currentTillCash, currency)})`
       );
     }
+    // Only the writes belong in this block. The balancing snapshot is the
+    // last write, so anything thrown here means the day was NOT recorded
+    // (a deposit may already exist — its id is in the message path below).
+    let depositId: string | null = null;
     try {
-      let depositId: string | null = null;
       if (depositAmount > 0) {
         const deposit = await create.mutateAsync({
           amount: depositAmount,
@@ -892,37 +895,50 @@ function DailyBalancingModal({ onClose, currency, actor }: {
         notes: notes || null,
         actor,
       });
+    } catch (err) {
+      toast.error(
+        depositId
+          ? `Deposit banked, but the balancing snapshot was not saved · ${toErrorMessage(
+              err,
+              "Unknown error"
+            )}`
+          : toErrorMessage(err, "Balancing could not be recorded")
+      );
+      return;
+    }
 
-      // Converge the live ledger + today's deposit list immediately so
-      // the summary below reflects the just-completed banking without
-      // waiting for the background poll.
+    // From here the day IS recorded. Converging the live ledger and the
+    // deposit list is a display refresh — a slow or failed refetch must
+    // never be reported as a failed save, which is exactly the false
+    // error this flow used to show after a successful upsert.
+    try {
       await Promise.all([
         qc.refetchQueries({ queryKey: ["live_opening_balance"] }),
         qc.refetchQueries({ queryKey: ["bank_deposits"] }),
       ]);
-
-      toast.success(
-        `Balancing recorded · Balance c/d ${formatCurrency(closingBalance, currency)}`
-      );
-
-      setLastCompleted({
-        cd: closingBalance,
-        at: new Date().toISOString(),
-        banked: depositAmount,
-      });
-
-      // Reset ONLY the deposit form fields so intraday re-balancing works
-      // seamlessly. `bankName` is preserved for the session because it is
-      // already the MRU choice — the user shouldn't have to re-pick it
-      // for a second same-day deposit. Physical count is reset because
-      // each count is a snapshot-in-time.
-      setDepositAmount(0);
-      setReference("");
-      setNotes("");
-      setPhysicalCashCount("");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
+    } catch {
+      /* the snapshot is committed; keep showing the saved figures */
     }
+
+    toast.success(
+      `Balancing recorded · Balance c/d ${formatCurrency(closingBalance, currency)}`
+    );
+
+    setLastCompleted({
+      cd: closingBalance,
+      at: new Date().toISOString(),
+      banked: depositAmount,
+    });
+
+    // Reset ONLY the deposit form fields so intraday re-balancing works
+    // seamlessly. `bankName` is preserved for the session because it is
+    // already the MRU choice — the user shouldn't have to re-pick it
+    // for a second same-day deposit. Physical count is reset because
+    // each count is a snapshot-in-time.
+    setDepositAmount(0);
+    setReference("");
+    setNotes("");
+    setPhysicalCashCount("");
   };
 
   const saving = create.isPending || persistBalancing.isPending;
@@ -1288,7 +1304,7 @@ function StandingOrderModal({ order, currency, onClose, createdBy }: {
       });
       toast.success(order ? "Updated" : "Created");
       onClose();
-    } catch (err) { toast.error(err instanceof Error ? err.message : "Failed"); }
+    } catch (err) { toast.error(toErrorMessage(err, "Failed")); }
   };
 
   return (
