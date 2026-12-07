@@ -18,7 +18,7 @@ export function useCustomers() {
       if (error) throw error;
       return (data || []).map(mapCustomer);
     },
-    refetchInterval: POLL.normal,
+    refetchInterval: POLL.catalog,
   });
 }
 

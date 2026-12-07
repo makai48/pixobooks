@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapSettings } from "@/lib/mappers";
 import { toError } from "@/lib/utils";
@@ -49,7 +50,7 @@ export function useShopSettings(options: { enabled?: boolean } = {}) {
       }
       return mapSettings(data);
     },
-    refetchInterval: 60000,
+    refetchInterval: POLL.catalog,
   });
 }
 

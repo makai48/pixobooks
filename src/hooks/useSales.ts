@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { POLL } from "@/lib/egress";
-import { applyRowDelta, isSalesQueryKey } from "@/lib/realtimeSync";
+import { patchSalesCache } from "@/lib/salesCache";
 import { supabase } from "@/lib/supabase";
 import { mapSale, mapSalePayment } from "@/lib/mappers";
 import { movementPayload, type StockMovementInput } from "@/lib/stockLedger";
@@ -8,7 +8,6 @@ import { toErrorMessage } from "@/lib/utils";
 import type {
   Item,
   PaymentMethod,
-  Sale,
   SaleLine,
   Settings,
   SalePayment,
@@ -126,6 +125,8 @@ export type CheckoutInput = {
 
 export function useCompleteSale() {
   const qc = useQueryClient();
+  const activeBusiness = useActiveBusiness();
+  const businessId = activeBusiness === "none" ? null : activeBusiness;
   return useMutation({
     mutationFn: async (input: CheckoutInput) => {
       // Stamp the document number once, up front: the same number flows
@@ -148,10 +149,13 @@ export function useCompleteSale() {
       // The new sale is merged into the cached feeds (the same rule Realtime
       // uses) instead of invalidating them: a full 500-5 000 row refetch after
       // every checkout was pure egress. Derived, small caches still refresh.
-      if (sale?.id) {
-        qc.setQueriesData<Sale[] | undefined>(
-          { predicate: (query) => isSalesQueryKey(query.queryKey) },
-          (list) => applyRowDelta(list, sale, "INSERT")
+      if (sale?.id && businessId) {
+        // A refetch started before this patch would overwrite it on arrival.
+        void qc.cancelQueries({ queryKey: ["sales", businessId] });
+        patchSalesCache(
+          qc,
+          new Map([[sale.id, { row: sale, event: "INSERT" as const }]]),
+          businessId
         );
       } else {
         qc.invalidateQueries({ queryKey: ["sales"] });

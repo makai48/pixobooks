@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapUnitConversion } from "@/lib/mappers";
 import { normUom, validateConversionProposal } from "@/lib/uom";
@@ -22,7 +23,7 @@ export function useUnitConversions() {
       if (error) throw error;
       return (data || []).map(mapUnitConversion);
     },
-    refetchInterval: 60000,
+    refetchInterval: POLL.catalog,
   });
 }
 

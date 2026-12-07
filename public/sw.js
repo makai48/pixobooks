@@ -3,7 +3,7 @@
  * Same-origin GET assets are cache-first so lazy route chunks survive a
  * hard refresh while offline. API/backend calls are never cached.
  * Navigations fall back to cached index.html. */
-const CACHE_NAME = "pixobooks-shell-v23";
+const CACHE_NAME = "pixobooks-shell-v31";
 
 // Never cache when served from localhost/dev — stale transformed modules
 // break module identity (duplicate React). This also lets a fresh worker
@@ -49,7 +49,10 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+          // Only this app's caches: another app on the same origin owns its own.
+          keys
+            .filter((k) => k.startsWith("pixobooks-shell-") && k !== CACHE_NAME)
+            .map((k) => caches.delete(k))
         )
       )
       .then(() => self.clients.claim())
@@ -59,6 +62,9 @@ self.addEventListener("activate", (event) => {
 function isBackend(url) {
   return (
     url.pathname.startsWith("/rest/") ||
+    url.pathname.startsWith("/auth/") ||
+    url.pathname.startsWith("/storage/") ||
+    url.pathname.startsWith("/functions/") ||
     url.hostname.includes("backend.onspace.ai") ||
     url.hostname.includes("supabase.co")
   );
@@ -162,3 +168,4 @@ self.addEventListener("notificationclick", (event) => {
     })
   );
 });
+

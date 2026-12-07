@@ -43,15 +43,35 @@ export function useNotificationRuntime() {
 
   useEffect(() => {
     if (businessId === "none") return;
+    let timer: number | undefined;
+    const stop = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+    };
+    const start = () => {
+      stop();
+      timer = window.setInterval(() => void evaluate(), EVALUATE_INTERVAL_MS);
+    };
+    const onVisibility = () => {
+      // A hidden tab costs nothing; evaluate once when it comes back.
+      if (document.visibilityState === "hidden") {
+        stop();
+        return;
+      }
+      void evaluate();
+      start();
+    };
+
     void evaluate();
+    if (document.visibilityState !== "hidden") start();
 
     const onFocus = () => void evaluate();
     window.addEventListener("focus", onFocus);
-
-    const timer = window.setInterval(() => void evaluate(), EVALUATE_INTERVAL_MS);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      stop();
       window.removeEventListener("focus", onFocus);
-      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [businessId, evaluate]);
 

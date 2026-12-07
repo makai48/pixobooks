@@ -55,7 +55,6 @@ export default defineConfig({
             "react-router-dom",
             "@tanstack/react-query",
           ],
-          pdf: ["jspdf"],
         },
       },
     },

@@ -27,8 +27,7 @@ export function useAccountApprovalRequests() {
       if (error) throw error;
       return (data || []).map(mapAccountApprovalRequest) as AccountApprovalRequest[];
     },
-    refetchInterval: POLL.live,
-    refetchOnWindowFocus: true,
+    refetchInterval: POLL.catalog,
   });
 }
 

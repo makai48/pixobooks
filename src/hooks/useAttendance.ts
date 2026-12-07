@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapAttendance, mapEmployee } from "@/lib/mappers";
 import type { AttendanceRecord, AttendanceStatus } from "@/types";
@@ -28,7 +29,7 @@ export function useAttendance(employeeId?: string, fromDate?: string, toDate?: s
       return (data || []).map(mapAttendance);
     },
     enabled: !!employeeId || !fromDate,
-    refetchInterval: 60000,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -81,7 +82,7 @@ export function useEmployeeTransactionDays(
       return counts;
     },
     enabled: !!employeeId && !!fromDate && !!toDate,
-    refetchInterval: 60000,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -322,3 +323,4 @@ export function attendanceStats(records: AttendanceRecord[]) {
   }
   return stats;
 }
+

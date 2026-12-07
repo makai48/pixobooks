@@ -76,7 +76,14 @@ if (import.meta.env.DEV) {
   // Dev-only: count what each Supabase endpoint returns. Call
   // __egressSummary() in the console after using a screen to see the hogs.
   const meter = installEgressMeter({
-    match: (url) => !!SUPABASE_URL && url.startsWith(SUPABASE_URL),
+    match: (url) => {
+      if (!SUPABASE_URL) return false;
+      try {
+        return new URL(url).origin === new URL(SUPABASE_URL).origin;
+      } catch {
+        return false;
+      }
+    },
   });
   (
     window as unknown as { __egressSummary?: () => unknown }

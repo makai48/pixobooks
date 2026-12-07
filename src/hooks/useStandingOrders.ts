@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapStandingOrder } from "@/lib/mappers";
 import type { StandingOrder } from "@/types";
@@ -20,7 +21,7 @@ export function useStandingOrders() {
       if (error) throw error;
       return (data || []).map(mapStandingOrder);
     },
-    refetchInterval: 60000,
+    refetchInterval: POLL.catalog,
   });
 }
 

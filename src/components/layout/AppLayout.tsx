@@ -96,7 +96,7 @@ export default function AppLayout() {
   // so "Sheillah K", "Sheillah Kukundakwe" and her email are one person with one
   // current label. Set here, once, for every route.
   const { data: personRegister } = useEmployees();
-  setActivePersonDirectory(personRegister);
+  setActivePersonDirectory(personRegister ?? []);
 
   useEffect(() => {
     if (businesses.length === 0) return;

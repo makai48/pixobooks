@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapQuote } from "@/lib/mappers";
 import type { QuoteStatus, SaleLine } from "@/types";
@@ -22,7 +23,7 @@ export function useQuotes() {
       if (error) throw error;
       return (data || []).map(mapQuote);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -128,3 +129,4 @@ export function useUpdateQuoteStatus() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["quotes"] }),
   });
 }
+

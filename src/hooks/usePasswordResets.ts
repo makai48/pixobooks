@@ -40,8 +40,7 @@ export function usePasswordResetRequests() {
       return (data || []).map(map);
     },
     // Poll frequently so the admin sees new requests within seconds.
-    refetchInterval: POLL.live,
-    refetchOnWindowFocus: true,
+    refetchInterval: POLL.catalog,
   });
 }
 

@@ -7,6 +7,8 @@ import {
   saveQuerySnapshot,
   loadQuerySnapshot,
   seedQueryClient,
+  clearPersistedSnapshots,
+  persistQueryCache,
 } from "@/lib/queryPersist";
 import { QueryClient } from "@tanstack/react-query";
 
@@ -56,5 +58,63 @@ describe("queryPersist", () => {
     const n = seedQueryClient(qc, s);
     expect(n).toBe(1);
     expect(qc.getQueryData(["branches"])).toEqual([{ id: "b1" }]);
+  });
+
+  it("drops a stale snapshot when the new one cannot be encoded", () => {
+    const s = memStorage();
+    const key = ["sales", "biz", 0, null];
+    saveQuerySnapshot(key, [{ id: "a" }], s);
+    expect(s.getItem(persistedKey(key)!)).not.toBeNull();
+
+    // Larger than the 1.5 MB per-snapshot ceiling.
+    saveQuerySnapshot(key, [{ id: "b", blob: "x".repeat(1_600_000) }], s);
+    expect(s.getItem(persistedKey(key)!)).toBeNull();
+  });
+
+  it("ignores a snapshot from another version", () => {
+    const raw = JSON.stringify({ v: 999, savedAt: Date.now(), data: { id: "a" } });
+    expect(decodeSnapshot(raw)).toBeNull();
+  });
+
+  it("never persists undefined data", () => {
+    const s = memStorage();
+    saveQuerySnapshot(["items"], undefined, s);
+    expect(s.length).toBe(0);
+  });
+
+  it("clears only this app's snapshots", () => {
+    const s = memStorage();
+    saveQuerySnapshot(["items"], [{ id: "a" }], s);
+    saveQuerySnapshot(["branches"], [{ id: "b" }], s);
+    s.setItem("unrelated", "keep");
+    expect(clearPersistedSnapshots(s)).toBe(2);
+    expect(s.length).toBe(1);
+    expect(s.getItem("unrelated")).toBe("keep");
+  });
+
+  it("persists only successful updates with data", () => {
+    const s = memStorage();
+    const original = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { localStorage: s };
+    try {
+      const qc = new QueryClient();
+      const stop = persistQueryCache(qc);
+
+      qc.setQueryData(["items"], [{ id: "a" }]);
+      expect(loadQuerySnapshot(["items"], s)).toEqual([{ id: "a" }]);
+
+      // An error update that still carries data must not be persisted.
+      const failed = qc.getQueryCache().build(qc, { queryKey: ["customers"] });
+      failed.setState({
+        status: "error",
+        error: new Error("boom"),
+        data: [{ id: "x" }],
+      });
+      expect(loadQuerySnapshot(["customers"], s)).toBeNull();
+
+      stop();
+    } finally {
+      (globalThis as { window?: unknown }).window = original;
+    }
   });
 });

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Receipt, Download, Check } from "lucide-react";
 import { toast } from "sonner";
 import type { DocKind, Sale, SalePayment, Settings } from "@/types";
-import { downloadReceiptPdf, quickSizes, corporateSizes } from "@/lib/receiptPdf";
+import { quickSizes, corporateSizes } from "@/lib/receiptSizes";
 import { describePrintError, printSaleReceipt } from "@/lib/printing";
 import { cn } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
@@ -112,6 +112,8 @@ export default function ReceiptActions({
   const downloadPdf = async () => {
     setBusy(true);
     try {
+      // jsPDF is heavy and only needed here: keep it out of the first paint.
+      const { downloadReceiptPdf } = await import("@/lib/receiptPdf");
       await downloadReceiptPdf(sale, settings, payments, {
         kind,
         widthMm: resolved.w,

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import type { StockMovement, StockMovementSourceType } from "@/types";
@@ -66,7 +67,7 @@ export function useStockMovements(limit = 200, itemId?: string) {
     },
     // Small pages refresh often; the large ledger feed used for period
     // reconciliation refreshes rarely to keep mobile pages light.
-    refetchInterval: limit > 0 && limit <= 200 ? 60000 : 300000,
+    refetchInterval: limit > 0 && limit <= 200 ? POLL.catalog : POLL.off,
   });
 }
 
@@ -92,3 +93,4 @@ export function useStockLedgerActivation() {
     },
   });
 }
+

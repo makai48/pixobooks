@@ -185,9 +185,7 @@ export function mapSale(r: DbRow): Sale {
     branchId: r.branch_id || null,
     voidedAt: r.voided_at || null,
     voidedBy: r.voided_by || null,
-    voidedByName: r.voided_by_name
-      ? personLabel(r.voided_by_name, r.voided_by) || null
-      : null,
+    voidedByName: personLabel(r.voided_by_name, r.voided_by) || null,
     voidReason: r.void_reason || null,
   };
 }
@@ -252,7 +250,7 @@ export function mapQuote(r: DbRow): Quote {
     validUntil: r.valid_until,
     notes: r.notes,
     createdBy: r.created_by,
-    createdByName: r.created_by_name || "—",
+    createdByName: personLabel(r.created_by_name, r.created_by) || "—",
     convertedSaleId: r.converted_sale_id,
     createdAt: r.created_at,
     updatedAt: r.updated_at,

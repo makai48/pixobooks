@@ -20,6 +20,6 @@ export function useAuditLogs(limit = 500) {
       if (error) throw error;
       return (data || []) as AuditLogRow[];
     },
-    refetchInterval: POLL.normal,
+    refetchInterval: POLL.off,
   });
 }

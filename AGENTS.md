@@ -7,7 +7,7 @@ PixoBooks is a multi-business POS and business-management PWA built with Vite 5,
 - `npm run dev` — local dev server on `http://localhost:8080` (base `/`).
 - `npm run typecheck` — `tsc -b --pretty false`.
 - `npm run lint` — ESLint.
-- `npm run test` — Vitest (490 tests).
+- `npm run test` — Vitest (549 tests).
 - `npm run build` — typecheck + production build (base `/`).
 
 Run typecheck, lint, build, and tests before calling a non-trivial change done.

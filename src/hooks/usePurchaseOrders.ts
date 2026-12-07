@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { getActiveBranchId, useActiveBranch } from "@/hooks/useBranches";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
@@ -33,7 +34,7 @@ export function usePurchaseOrders() {
       }
       return rows.map(mapPO);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -270,3 +271,4 @@ export function useReceivePO() {
     },
   });
 }
+

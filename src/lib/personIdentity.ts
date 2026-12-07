@@ -14,7 +14,8 @@
  * The fix is one resolver, used everywhere:
  *   - a row that carries an id resolves to that id (exact, never guessed);
  *   - otherwise the text is matched against the employee register by email,
- *     exact name, or unique token prefix ("Sheillah K" -> "Sheillah Kukundakwe");
+ *     exact name, token prefix ("Sheillah K" -> "Sheillah Kukundakwe") or the
+ *     same tokens in another order ("Kukundakwe Sheillah");
  *   - a match is only accepted when it is UNIQUE - two people named "John K"
  *     are never merged by guesswork;
  *   - the label is always the register's current display name, so renaming a
@@ -52,6 +53,9 @@ export type PersonDirectory = {
 /** Sentinel stored in the alias index when two people share a spelling. */
 const AMBIGUOUS = "\u0000ambiguous";
 
+/** A plausible address - "Cashier @ Main" is a name, not an email. */
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
 type Entry = {
   id: string;
   label: string;
@@ -59,49 +63,73 @@ type Entry = {
   tokenLists: string[][];
 };
 
-/** Trim and collapse whitespace. Never returns null. */
+/** Trim, collapse whitespace and drop zero-width characters. Never returns null. */
 export function personText(value: string | null | undefined): string {
-  return (value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ");
+  return String(value ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
 }
 
-/** Lowercase words with punctuation removed: "Sheillah  K." -> ["sheillah","k"]. */
-function personTokens(value: string | null | undefined): string[] {
-  return personText(value)
+/** Lowercase and remove accents: "José" and "Jose" are one person. */
+function fold(value: string): string {
+  return value
     .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .normalize("NFC");
+}
+
+/**
+ * Lowercase words with punctuation removed and accents folded:
+ * "Sheillah  K." -> ["sheillah","k"], "JOSÉ" -> ["jose"].
+ */
+function personTokens(value: string | null | undefined): string[] {
+  return fold(personText(value))
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
     .split(" ")
     .filter(Boolean);
 }
 
-/** The address when the text is an email, else "". */
+/** The address when the text is a plausible email, else "". */
 function emailOf(value: string | null | undefined): string {
   const text = personText(value).toLowerCase();
-  return text.includes("@") ? text : "";
+  return EMAIL_RE.test(text) ? text : "";
 }
 
-/** Local part with dots/spaces removed, so "a.b" and "a b" meet. */
+/**
+ * Local part with dots/spaces and a +tag removed, so
+ * "sheillah.kukunda21+work@gmail.com" meets "sheillahkukunda21@gmail.com".
+ */
 function localKey(value: string): string {
-  return personTokens(value).join("");
+  const local = value.split("@")[0].split("+")[0];
+  return personTokens(local).join("");
 }
 
 /**
  * Is `short` a plausible abbreviation of `long`?
- * "Sheillah K" -> ["Sheillah","Kukundakwe"]: a surname initial is allowed,
- * the first name must match exactly (or be a real 3+ letter abbreviation).
- * Never used alone to merge - the caller requires a unique candidate.
+ *
+ * The first name must match exactly (or be a 3+ letter abbreviation); a
+ * trailing initial abbreviates the SURNAME, which may be the last token even
+ * when the full name carries middle names ("Mary Nakato" -> "Mary Jane
+ * Nakato"). Never used alone to merge - the caller requires a unique
+ * candidate.
  */
 function isShortFor(short: string[], long: string[]): boolean {
   if (short.length > long.length) return false;
   return short.every((token, i) => {
-    const target = long[i];
-    if (token === target) return true;
+    const last = i === short.length - 1;
+    // A trailing initial abbreviates the surname, but the name may carry
+    // middle names ("Mary Nakato" -> "Mary Jane Nakato") or put the surname
+    // first ("John K" -> "John Kato Peter"): try both positions.
+    const targets = last && short.length > 1 ? [long[i], long[long.length - 1]] : [long[i]];
+    if (targets.includes(token)) return true;
     if (i === 0) {
-      return (
-        short.length === 1 && token.length >= 3 && target.startsWith(token)
-      );
+      return token.length >= 3 && targets.some((t) => t.startsWith(token));
     }
-    return target.startsWith(token);
+    return targets.some((t) => t.startsWith(token));
   });
 }
 
@@ -115,6 +143,8 @@ export function buildPersonDirectory(
   const byLocalPart = new Map<string, string>();
   /** First token -> every person whose registered name starts with it. */
   const byFirstToken = new Map<string, Set<string>>();
+  /** Sorted tokens -> id, for names written in another order. */
+  const bySortedTokens = new Map<string, string>();
   /** First spelling seen for an unregistered name, kept for display. */
   const fallbackLabel = new Map<string, string>();
 
@@ -127,22 +157,38 @@ export function buildPersonDirectory(
 
   for (const person of people) {
     const id = person?.id;
-    if (!id || byId.has(id)) continue;
+    if (!id) continue;
 
-    const label =
-      personText(person.name) ||
-      personText(person.fullName) ||
-      personText(person.username) ||
-      personText(person.email) ||
-      "Unknown";
-    const entry: Entry = { id, label, tokenLists: [] };
-    byId.set(id, entry);
+    // The same id can appear more than once (a joined register): keep the
+    // first label but every alias, never discard the later record.
+    let entry = byId.get(id);
+    if (!entry) {
+      entry = {
+        id,
+        label:
+          personText(person.name) ||
+          personText(person.fullName) ||
+          personText(person.username) ||
+          personText(person.email) ||
+          "Unknown",
+        tokenLists: [],
+      };
+      byId.set(id, entry);
+    }
 
     for (const raw of [person.name, person.fullName, person.username]) {
       const tokens = personTokens(raw);
+      const asEmail = emailOf(raw);
+      if (asEmail) {
+        // A display name that is itself an address must resolve to itself.
+        claim(alias, asEmail, id);
+        const local = localKey(asEmail);
+        if (local) claim(byLocalPart, local, id);
+      }
       if (!tokens.length) continue;
       entry.tokenLists.push(tokens);
       claim(alias, tokens.join(" "), id);
+      claim(bySortedTokens, [...tokens].sort().join(" "), id);
       if (!byFirstToken.has(tokens[0])) byFirstToken.set(tokens[0], new Set());
       byFirstToken.get(tokens[0])!.add(id);
     }
@@ -150,7 +196,7 @@ export function buildPersonDirectory(
     const email = emailOf(person.email);
     if (email) {
       claim(alias, email, id);
-      const local = localKey(email.split("@")[0]);
+      const local = localKey(email);
       if (local) claim(byLocalPart, local, id);
     }
   }
@@ -163,7 +209,7 @@ export function buildPersonDirectory(
     if (email) {
       const exact = alias.get(email);
       if (exact) return exact === AMBIGUOUS ? null : exact;
-      const local = byLocalPart.get(localKey(email.split("@")[0]));
+      const local = byLocalPart.get(localKey(email));
       return local && local !== AMBIGUOUS ? local : null;
     }
 
@@ -174,33 +220,59 @@ export function buildPersonDirectory(
     const exact = alias.get(joined);
     if (exact) return exact === AMBIGUOUS ? null : exact;
 
-    const local = tokens.length === 1 ? byLocalPart.get(tokens[0]) : undefined;
-    if (local) return local === AMBIGUOUS ? null : local;
-
+    // Candidates that share the first token, plus (for a 3+ letter first
+    // token) anyone whose first name starts with it - "Shei" can reach
+    // "Sheillah", and "Sam" sees both "Sam" and "Samuel".
     const candidates = new Set<string>();
-    for (const id of byFirstToken.get(tokens[0]) ?? []) {
+    const consider = (id: string) => {
       const entry = byId.get(id);
-      if (!entry) continue;
-      if (
-        entry.tokenLists.some(
-          (list) => isShortFor(tokens, list) || isShortFor(list, tokens)
-        )
-      ) {
-        candidates.add(id);
+      if (!entry) return;
+      const matched = entry.tokenLists.some((list) => {
+        // A one-word register entry ("John") must not absorb a longer,
+        // possibly different name ("John Kamau").
+        const reverse =
+          !(list.length === 1 && tokens.length > 1) && isShortFor(list, tokens);
+        return isShortFor(tokens, list) || reverse;
+      });
+      if (matched) candidates.add(id);
+    };
+    for (const id of byFirstToken.get(tokens[0]) ?? []) consider(id);
+    if (tokens[0].length >= 3) {
+      for (const [head, ids] of byFirstToken) {
+        if (head !== tokens[0] && head.startsWith(tokens[0])) {
+          for (const id of ids) consider(id);
+        }
       }
     }
-    return candidates.size === 1 ? [...candidates][0] : null;
+
+    // The same tokens in another order: "Kukundakwe Sheillah". It joins the
+    // same decision, so it can never override an ambiguity.
+    const sorted = bySortedTokens.get([...tokens].sort().join(" "));
+    if (sorted === AMBIGUOUS) return null;
+    if (sorted) candidates.add(sorted);
+
+    if (candidates.size === 1) return [...candidates][0];
+    if (candidates.size > 1) return null;
+
+    // A bare handle like "sheillahkukunda21" - only after real names failed,
+    // so an email local part never outranks a person actually named that.
+    if (tokens.length === 1) {
+      const local = byLocalPart.get(tokens[0]);
+      if (local && local !== AMBIGUOUS) return local;
+    }
+    return null;
   };
 
-  const key = (
-    raw: string | null | undefined,
-    id?: string | null
-  ): string => {
+  const key = (raw: string | null | undefined, id?: string | null): string => {
     if (id && byId.has(id)) return `id:${id}`;
     const resolved = resolveId(raw);
     if (resolved) return `id:${resolved}`;
+    // Same tokens, same key - so punctuation and spacing variants of an
+    // unregistered name group together too.
+    const tokens = personTokens(raw);
     const text = personText(raw);
-    const normalised = text.toLowerCase() || "unknown";
+    // Text with no letters/digits (an emoji name) still needs a distinct key.
+    const normalised = tokens.join(" ") || text.toLowerCase() || "unknown";
     if (text && !fallbackLabel.has(normalised)) {
       fallbackLabel.set(normalised, text);
     }

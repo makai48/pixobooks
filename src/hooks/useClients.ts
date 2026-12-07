@@ -57,7 +57,7 @@ export function useClientAccounts(activeOnly = false) {
       if (error) throw error;
       return (data || []).map(mapClientAccount);
     },
-    refetchInterval: POLL.normal,
+    refetchInterval: POLL.catalog,
   });
 }
 
@@ -149,7 +149,7 @@ export function useClientServices(clientId?: string | null) {
       if (error) throw error;
       return (data || []).map(mapClientService);
     },
-    refetchInterval: POLL.normal,
+    refetchInterval: POLL.catalog,
   });
 }
 
@@ -231,7 +231,7 @@ export function useClientWorkEntries(params?: {
       if (error) throw error;
       return (data || []).map(mapClientWorkEntry);
     },
-    refetchInterval: POLL.live,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -397,7 +397,7 @@ export function useClientBillingPeriods(clientId?: string | null) {
       if (error) throw error;
       return (data || []).map(mapClientBillingPeriod);
     },
-    refetchInterval: POLL.normal,
+    refetchInterval: POLL.catalog,
   });
 }
 
@@ -430,8 +430,7 @@ export function useClientInvoices(params?: {
       if (error) throw error;
       return (data || []).map(mapClientInvoice);
     },
-    refetchInterval: POLL.live,
-    refetchOnWindowFocus: true,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -992,8 +991,7 @@ export function useClientInvoicePayments(params?: {
       if (error) throw error;
       return (data || []).map(mapClientInvoicePayment);
     },
-    refetchInterval: POLL.live,
-    refetchOnWindowFocus: true,
+    refetchInterval: POLL.off,
   });
 }
 

@@ -47,8 +47,7 @@ export function useNotifications() {
     },
     enabled: businessId !== "none",
     staleTime: 20_000,
-    refetchInterval: POLL.normal,
-    refetchOnWindowFocus: true,
+    refetchInterval: POLL.catalog,
   });
 }
 

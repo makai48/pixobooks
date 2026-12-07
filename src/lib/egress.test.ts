@@ -27,12 +27,20 @@ describe("egress meter", () => {
     expect(meter.totalBytes()).toBe(3500);
   });
 
-  it("ignores empty or invalid sizes", () => {
+  it("counts a zero-byte response as a call, and ignores invalid sizes", () => {
     const meter = createEgressMeter();
     meter.record("https://x/rest/v1/a", 0);
     meter.record("https://x/rest/v1/a", Number.NaN);
     meter.record("https://x/rest/v1/a", -5);
-    expect(meter.summary()).toEqual([]);
+    expect(meter.summary()).toEqual([{ path: "/rest/v1/a", bytes: 0, calls: 1 }]);
+  });
+
+  it("hands out copies, so a caller cannot corrupt the meter", () => {
+    const meter = createEgressMeter();
+    meter.record("https://x/rest/v1/a", 10);
+    const first = meter.summary()[0];
+    first.bytes = 999;
+    expect(meter.summary()[0].bytes).toBe(10);
   });
 
   it("resets", () => {
@@ -61,11 +69,14 @@ describe("installEgressMeter", () => {
       const url = String(input);
       return {
         url,
+        status: 200,
         headers: {
           get: (name: string) =>
             name.toLowerCase() === "content-type" ? "application/json" : null,
         },
-        clone: () => ({ text: async () => '{"ok":true}' }),
+        clone: () => ({
+          arrayBuffer: async () => new TextEncoder().encode('{"ok":true}').buffer,
+        }),
       } as unknown as Response;
     }) as typeof fetch;
 
@@ -76,11 +87,40 @@ describe("installEgressMeter", () => {
 
     const a = await fetch("https://x.supabase.co/rest/v1/sales");
     const b = await fetch("https://cdn.example.com/app.js");
-    expect(await a.clone().text()).toBe('{"ok":true}');
+    expect(await a.clone().arrayBuffer()).toBeTruthy();
     expect(b).toBeTruthy();
 
+    // The body is measured in the background; the caller is not delayed.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(meter.summary()).toEqual([
       { path: "/rest/v1/sales", bytes: 11, calls: 1 },
+    ]);
+  });
+
+  it("books content-length immediately without reading the body", async () => {
+    let cloned = false;
+    const fakeFetch = (async () =>
+      ({
+        status: 200,
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === "content-length"
+              ? "2048"
+              : name.toLowerCase() === "content-type"
+                ? "application/json"
+                : null,
+        },
+        clone: () => {
+          cloned = true;
+          return { arrayBuffer: async () => new ArrayBuffer(0) };
+        },
+      }) as unknown as Response) as typeof fetch;
+
+    const meter = installEgressMeter({ fetchImpl: fakeFetch });
+    await fetch("https://x.supabase.co/rest/v1/items");
+    expect(cloned).toBe(false);
+    expect(meter.summary()).toEqual([
+      { path: "/rest/v1/items", bytes: 2048, calls: 1 },
     ]);
   });
 
@@ -96,5 +136,45 @@ describe("installEgressMeter", () => {
 
     installEgressMeter({ fetchImpl: fakeFetch });
     await expect(fetch("https://x.supabase.co/rest")).resolves.toBeTruthy();
+  });
+
+  it("does not read a streaming body and does not book a HEAD", async () => {
+    let cloned = false;
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("storage")) {
+        return {
+          status: 200,
+          headers: {
+            get: (name: string) =>
+              name.toLowerCase() === "content-type" ? "application/json" : "5000",
+          },
+        } as unknown as Response;
+      }
+      return {
+        status: 200,
+        headers: {
+          get: (name: string) =>
+            name.toLowerCase() === "content-type" ? "text/event-stream" : null,
+        },
+        clone: () => {
+          cloned = true;
+          return { text: async () => "x" };
+        },
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const meter = installEgressMeter({ fetchImpl: fakeFetch });
+    await fetch("https://x.supabase.co/realtime/v1/websocket");
+    expect(cloned).toBe(false);
+    await fetch("https://x.supabase.co/storage/v1/object/a", { method: "HEAD" });
+    expect(meter.summary()).toEqual([]);
+  });
+
+  it("installs once - a second call returns the same meter", () => {
+    const fakeFetch = (async () => ({ headers: { get: () => null } }) as unknown as Response) as typeof fetch;
+    const first = installEgressMeter({ fetchImpl: fakeFetch });
+    const second = installEgressMeter({ fetchImpl: fakeFetch });
+    expect(second).toBe(first);
   });
 });

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapStockAdjustment } from "@/lib/mappers";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
@@ -40,7 +41,7 @@ export function useStockAdjustments(fromDate?: string, toDate?: string, itemId?:
       }
       return rows.map(mapStockAdjustment);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -78,3 +79,4 @@ export function useCreateStockAdjustment() {
     },
   });
 }
+

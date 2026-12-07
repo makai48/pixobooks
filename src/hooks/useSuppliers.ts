@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapSupplier } from "@/lib/mappers";
 import type { SupplierRecord } from "@/types";
@@ -17,7 +18,7 @@ export function useSuppliers() {
       if (error) throw error;
       return (data || []).map(mapSupplier);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.catalog,
   });
 }
 

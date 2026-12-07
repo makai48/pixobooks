@@ -50,6 +50,15 @@ begin
     raise notice 'public.sales missing - index skipped';
     return;
   end if;
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'sales'
+       and column_name in ('business_id', 'branch_id', 'created_at')
+     group by table_name having count(*) = 3
+  ) then
+    raise notice 'sales lacks business_id/branch_id/created_at - index skipped';
+    return;
+  end if;
   execute 'create index if not exists sales_business_branch_created_idx'
        || ' on public.sales (business_id, branch_id, created_at desc)';
 end $$;
@@ -75,6 +84,16 @@ begin
      group by table_name having count(*) = 3
   ) then
     raise notice 'sales lacks business_id/created_at/total - aggregate skipped';
+    return;
+  end if;
+  -- The zero-uuid sentinel below only works when the identity columns are uuid.
+  if exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'sales'
+       and column_name in ('business_id', 'branch_id', 'cashier_id')
+       and udt_name <> 'uuid'
+  ) then
+    raise notice 'sales identity columns are not uuid - aggregate skipped';
     return;
   end if;
 
@@ -122,10 +141,13 @@ end $$;
 do $$
 declare
   v_view constant text := 'sales_daily_summary';
+  v_has_unique boolean;
 begin
   if to_regclass('public.' || v_view) is null then
     return;
   end if;
+  -- Accept only an object that really is the aggregate: a materialized view
+  -- carrying all seven columns. A foreign view or table is left untouched.
   if not exists (
     select 1
       from pg_attribute a
@@ -133,60 +155,105 @@ begin
       join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = 'public'
        and c.relname = v_view
-       and a.attname = 'branch_id'
+       and c.relkind = 'm'
+       and a.attname in ('business_id', 'branch_id', 'day', 'cashier_id',
+                        'sales_count', 'revenue', 'profit')
        and a.attnum > 0
        and not a.attisdropped
+     group by c.oid
+    having count(*) = 7
   ) then
-    raise notice 'public.% exists but is not the expected aggregate - left untouched', v_view;
+    raise notice 'public.% is not the expected aggregate - left untouched', v_view;
     return;
   end if;
 
   -- The view is never exposed directly: a materialized view cannot carry RLS,
   -- so cross-tenant rows would leak. Only the RPC below may read it.
-  execute format('revoke all on public.%I from anon, authenticated', v_view);
+  execute format('revoke all on public.%I from public, anon, authenticated', v_view);
 
-  execute format($fn$
-    create or replace function public.sales_daily_summary_report(p_from date, p_to date)
-    returns table (
-      branch_id uuid, day date, cashier_id uuid,
-      sales_count bigint, revenue numeric, profit numeric
-    )
-    language sql
-    security definer
-    set search_path = pg_catalog, public
-    as $body$
-      select d.branch_id, d.day, d.cashier_id, d.sales_count, d.revenue, d.profit
-        from public.%I d
-       where d.day between p_from and p_to
-         and d.business_id in (
-           select bm.business_id
-             from public.business_members bm
-            where bm.user_id = auth.uid()
-         )
-       order by d.day desc, d.cashier_id
-    $body$
-  $fn$, v_view);
+  -- A pre-existing matview may lack the unique index a concurrent refresh
+  -- needs. Create it when possible (it also rejects duplicate rows).
+  begin
+    execute format(
+      'create unique index if not exists %I on public.%I (business_id, branch_id, day, cashier_id)',
+      v_view || '_key', v_view);
+  exception when others then
+    raise notice 'unique index on public.% not created: %', v_view, sqlerrm;
+  end;
+  -- A usable unique index (full, immediate, not partial, not expression-based)
+  -- is what a concurrent refresh needs. Checking a NAME would trust a
+  -- pre-existing non-unique index that happens to carry it.
+  v_has_unique := exists (
+    select 1
+      from pg_index i
+      join pg_class t on t.oid = i.indrelid
+      join pg_namespace n on n.oid = t.relnamespace
+     where n.nspname = 'public'
+       and t.relname = v_view
+       and i.indisunique
+       and i.indimmediate
+       and i.indpred is null
+       and i.indexprs is null
+  );
 
-  execute 'revoke all on function public.sales_daily_summary_report(date, date) from public, anon';
-  execute 'grant execute on function public.sales_daily_summary_report(date, date) to authenticated';
-
-  execute format($fn$
-    create or replace function public.refresh_sales_daily_summary()
-    returns void
-    language plpgsql
-    security definer
-    set search_path = pg_catalog, public
-    as $body$
+  if to_regclass('public.business_members') is null then
+    raise notice 'business_members missing - report RPC skipped';
+  else
     begin
-      if to_regclass('public.%I') is not null then
-        refresh materialized view concurrently public.%I;
-      end if;
-    end
-    $body$
-  $fn$, v_view, v_view);
+      execute format($fn$
+        create or replace function public.sales_daily_summary_report(p_from date, p_to date)
+        returns table (
+          branch_id uuid, day date, cashier_id uuid,
+          sales_count bigint, revenue numeric, profit numeric
+        )
+        language sql
+        security definer
+        set search_path = pg_catalog, public
+        as $body$
+          select d.branch_id, d.day, d.cashier_id, d.sales_count, d.revenue, d.profit
+            from public.%I d
+           where d.day between p_from and p_to
+             and d.business_id in (
+               select bm.business_id
+                 from public.business_members bm
+                where bm.user_id = auth.uid()
+             )
+           order by d.day desc, d.cashier_id
+        $body$
+      $fn$, v_view);
 
-  execute 'revoke all on function public.refresh_sales_daily_summary() from public, anon, authenticated';
-  execute 'grant execute on function public.refresh_sales_daily_summary() to service_role';
+      execute 'revoke all on function public.sales_daily_summary_report(date, date) from public, anon';
+      execute 'grant execute on function public.sales_daily_summary_report(date, date) to authenticated';
+    exception when others then
+      raise notice 'report RPC not created: %', sqlerrm;
+    end;
+  end if;
+
+  begin
+    execute format($fn$
+      create or replace function public.refresh_sales_daily_summary()
+      returns void
+      language plpgsql
+      security definer
+      set search_path = pg_catalog, public
+      as $body$
+      begin
+        if to_regclass('public.%I') is not null then
+          if %L then
+            refresh materialized view concurrently public.%I;
+          else
+            refresh materialized view public.%I;
+          end if;
+        end if;
+      end
+      $body$
+    $fn$, v_view, v_has_unique, v_view, v_view);
+
+    execute 'revoke all on function public.refresh_sales_daily_summary() from public, anon, authenticated';
+    execute 'grant execute on function public.refresh_sales_daily_summary() to service_role';
+  exception when others then
+    raise notice 'refresh function not created: %', sqlerrm;
+  end;
 end $$;
 
 -- Refresh every five minutes when pg_cron is available (the notification stack

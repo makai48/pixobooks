@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapDailyBalancing } from "@/lib/mappers";
 import type { DailyBalancing } from "@/types";
@@ -238,7 +239,7 @@ export function useLiveOpeningBalance(date?: string) {
     // The ledger only changes when a sale / expense / deposit is written.
     // Those mutations invalidate this key, so a modest poll is enough.
     staleTime: 30_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: POLL.off,
   });
 }
+

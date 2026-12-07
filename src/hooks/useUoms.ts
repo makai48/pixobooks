@@ -1,6 +1,7 @@
 // UOM master data-access. Units are referenced by code across items and
 // conversions; uoms.id FKs (migration 20251006000003) mirror the same links.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapUom } from "@/lib/mappers";
 import type { Uom } from "@/types";
@@ -19,7 +20,7 @@ export function useUoms() {
       if (error) throw error;
       return (data || []).map(mapUom);
     },
-    refetchInterval: 60000,
+    refetchInterval: POLL.catalog,
   });
 }
 

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapBankDeposit } from "@/lib/mappers";
 import type { BankDeposit } from "@/types";
@@ -23,7 +24,7 @@ export function useBankDeposits(fromDate?: string, toDate?: string) {
       if (error) throw error;
       return (data || []).map(mapBankDeposit);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.catalog,
   });
 }
 
@@ -169,3 +170,4 @@ export function useMostRecentBankAccount() {
     staleTime: 30000,
   });
 }
+

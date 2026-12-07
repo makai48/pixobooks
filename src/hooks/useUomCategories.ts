@@ -4,6 +4,7 @@
 // engine always resolves from the category reference (§3) while the
 // definition history stays intact.
 import { useQuery } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapUomCategory } from "@/lib/mappers";
 import { normUom } from "@/lib/uom";
@@ -23,7 +24,7 @@ export function useUomCategories() {
       if (error) throw error;
       return ((data || []).map(mapUomCategory) || []) as UomCategory[];
     },
-    refetchInterval: 60000,
+    refetchInterval: POLL.catalog,
   });
 }
 

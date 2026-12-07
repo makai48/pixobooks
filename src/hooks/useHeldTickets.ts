@@ -36,7 +36,7 @@ export function useHeldTickets() {
       if (error) throw error;
       return (data || []).map(mapHeldTicket);
     },
-    refetchInterval: POLL.live,
+    refetchInterval: POLL.off,
   });
 }
 

@@ -117,7 +117,16 @@ export function saveQuerySnapshot(queryKey: unknown, data: unknown, storage?: St
   const key = persistedKey(queryKey);
   if (!key) return;
   const encoded = encodeSnapshot(data);
-  if (!encoded) return;
+  if (!encoded) {
+    // The new snapshot does not fit: a stale one is worse than none, because a
+    // reload would restore pre-patch data. Drop it so the app refetches.
+    try {
+      store.removeItem(key);
+    } catch {
+      // ignore
+    }
+    return;
+  }
   try {
     store.setItem(key, encoded);
   } catch {

@@ -96,6 +96,111 @@ describe("person identity", () => {
   });
 });
 
+describe("adversarial matching", () => {
+  it("folds accents and case", () => {
+    const dir = buildPersonDirectory([{ id: "j", name: "José García" }]);
+    expect(dir.key("JOSE GARCIA")).toBe("id:j");
+    expect(dir.key("jose  garcia")).toBe("id:j");
+  });
+
+  it("ignores dots and +tags in an email", () => {
+    const dir = buildPersonDirectory([
+      { id: "s", name: "Sheillah", email: "sheillah.kukunda21@gmail.com" },
+    ]);
+    expect(dir.key("sheillah.kukunda21+work@gmail.com")).toBe("id:s");
+    expect(dir.key("sheillahkukunda21@gmail.com")).toBe("id:s");
+  });
+
+  it("matches a name written in another order", () => {
+    const dir = buildPersonDirectory([{ id: "s", name: "Sheillah Kukundakwe" }]);
+    expect(dir.key("Kukundakwe Sheillah")).toBe("id:s");
+  });
+
+  it("matches a dropped middle name", () => {
+    const dir = buildPersonDirectory([{ id: "m", name: "Mary Jane Nakato" }]);
+    expect(dir.key("Mary Nakato")).toBe("id:m");
+  });
+
+  it("keeps a shared first name and initial ambiguous", () => {
+    const dir = buildPersonDirectory([
+      { id: "a", name: "John Kamau" },
+      { id: "b", name: "John Peter Kato" },
+    ]);
+    expect(dir.key("John K")).not.toBe("id:a");
+    expect(dir.key("John K")).not.toBe("id:b");
+    expect(dir.key("John K")).toBe("name:john k");
+  });
+
+  it("does not treat a name containing @ as an email", () => {
+    const dir = buildPersonDirectory([
+      { id: "c", name: "Cashier One", email: "cashier@shop.com" },
+    ]);
+    expect(dir.key("Cashier @ Main")).toBe("name:cashier main");
+  });
+
+  it("does not let an email local part outrank a real first name", () => {
+    const dir = buildPersonDirectory([
+      { id: "b", name: "Sam Baraka" },
+      { id: "a", name: "Samuel Achieng", email: "sam@example.com" },
+    ]);
+    expect(dir.key("Sam")).toBe("name:sam");
+  });
+
+  it("keeps every alias when one id appears twice", () => {
+    const dir = buildPersonDirectory([
+      { id: "a", name: "Alice", email: "alice@example.com" },
+      { id: "a", name: "Alice", username: "A. Smith" },
+    ]);
+    expect(dir.key("alice@example.com")).toBe("id:a");
+    expect(dir.key("A. Smith")).toBe("id:a");
+  });
+
+  it("never lets a one-word register name absorb a longer name", () => {
+    const dir = buildPersonDirectory([{ id: "a", name: "John" }]);
+    expect(dir.key("John Kamau")).not.toBe("id:a");
+    expect(dir.key("John Peter Kato")).not.toBe("id:a");
+  });
+
+  it("matches a surname initial when the surname is not last", () => {
+    const dir = buildPersonDirectory([{ id: "a", name: "John Kato Peter" }]);
+    expect(dir.key("John K")).toBe("id:a");
+  });
+
+  it("never lets the reordered match override an ambiguity", () => {
+    const dir = buildPersonDirectory([
+      { id: "a", name: "John Kamau" },
+      { id: "b", name: "Kamau John Peter" },
+    ]);
+    expect(dir.key("Kamau John")).not.toBe("id:a");
+  });
+
+  it("resolves a display name that is an email to itself", () => {
+    const dir = buildPersonDirectory([{ id: "s", name: "sam@example.com" }]);
+    expect(dir.key("sam@example.com")).toBe("id:s");
+  });
+
+  it("ignores zero-width characters inside a name", () => {
+    const dir = buildPersonDirectory([{ id: "j", name: "John Kamau" }]);
+    expect(dir.key("Jo\u200Bhn Kamau")).toBe("id:j");
+  });
+
+  it("keeps symbol-only names distinct", () => {
+    const dir = buildPersonDirectory([]);
+    expect(dir.key("😀")).not.toBe(dir.key("🔥"));
+    expect(dir.key("😀")).toBe("name:😀");
+  });
+
+  it("groups punctuation variants of an unregistered name", () => {
+    const dir = buildPersonDirectory([]);
+    expect(dir.key("O'Neil")).toBe(dir.key("O Neil"));
+  });
+
+  it("never throws on a non-string row value", () => {
+    expect(() => personLabel(123 as unknown as string)).not.toThrow();
+    expect(personLabel(123 as unknown as string)).toBe("123");
+  });
+});
+
 describe("active person directory", () => {
   afterEach(() => setActivePersonDirectory([]));
 
