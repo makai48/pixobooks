@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { mapEmployee } from "@/lib/mappers";
@@ -40,7 +41,7 @@ export function useEmployees() {
       if (error) throw error;
       return (data || []).map(mapEmployee);
     },
-    refetchInterval: 60000,
+    refetchInterval: POLL.catalog,
   });
 }
 

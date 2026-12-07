@@ -6,6 +6,8 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { registerPWA } from "@/lib/pwa";
 import { initMonitoring } from "@/lib/monitoring";
+import { installEgressMeter } from "@/lib/egress";
+import { SUPABASE_URL } from "@/lib/supabase";
 import { persistQueryCache, seedQueryClient } from "@/lib/queryPersist";
 import { queryClient } from "@/lib/appQueryClient";
 import "./index.css";
@@ -69,6 +71,20 @@ try {
   initMonitoring();
 } catch {
   // monitoring must never break boot
+}
+if (import.meta.env.DEV) {
+  // Dev-only: count what each Supabase endpoint returns. Call
+  // __egressSummary() in the console after using a screen to see the hogs.
+  const meter = installEgressMeter({
+    match: (url) => !!SUPABASE_URL && url.startsWith(SUPABASE_URL),
+  });
+  (
+    window as unknown as { __egressSummary?: () => unknown }
+  ).__egressSummary = () => {
+    const rows = meter.summary();
+    console.table(rows);
+    return rows;
+  };
 }
 
 // Restore last-known catalog/settings so a hard refresh while offline

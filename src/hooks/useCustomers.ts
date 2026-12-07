@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapCustomer } from "@/lib/mappers";
 import type { Customer } from "@/types";
@@ -17,7 +18,7 @@ export function useCustomers() {
       if (error) throw error;
       return (data || []).map(mapCustomer);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.normal,
   });
 }
 

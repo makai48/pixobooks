@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import type { PasswordResetRequest } from "@/types";
@@ -39,7 +40,7 @@ export function usePasswordResetRequests() {
       return (data || []).map(map);
     },
     // Poll frequently so the admin sees new requests within seconds.
-    refetchInterval: 8000,
+    refetchInterval: POLL.live,
     refetchOnWindowFocus: true,
   });
 }

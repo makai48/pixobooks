@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
+import { applyRowDelta, isSalesQueryKey } from "@/lib/realtimeSync";
 import { supabase } from "@/lib/supabase";
 import { mapSale, mapSalePayment } from "@/lib/mappers";
 import { movementPayload, type StockMovementInput } from "@/lib/stockLedger";
@@ -6,6 +8,7 @@ import { toErrorMessage } from "@/lib/utils";
 import type {
   Item,
   PaymentMethod,
+  Sale,
   SaleLine,
   Settings,
   SalePayment,
@@ -64,9 +67,10 @@ export function useSales(limit = 500) {
       }
       return rows.map(mapSale);
     },
-    // Large report feeds (5,000 rows) refresh far less aggressively than the
-    // POS-sized 500-row feed to keep mobile pages responsive.
-    refetchInterval: limit <= 500 ? 20000 : 60000,
+    // No polling: a sale change arrives through Realtime (useRealtimeSync) and
+    // local writes invalidate this key. Refetching 500-5 000 rows on a timer was
+    // the single largest source of egress.
+    refetchInterval: POLL.off,
   });
 }
 
@@ -140,8 +144,18 @@ export function useCompleteSale() {
       // and offline-queue replay compute identical numbers and writes.
       return executeSaleWrite(stamped);
     },
-    onSuccess: (_sale, input) => {
-      qc.invalidateQueries({ queryKey: ["sales"] });
+    onSuccess: (sale, input) => {
+      // The new sale is merged into the cached feeds (the same rule Realtime
+      // uses) instead of invalidating them: a full 500-5 000 row refetch after
+      // every checkout was pure egress. Derived, small caches still refresh.
+      if (sale?.id) {
+        qc.setQueriesData<Sale[] | undefined>(
+          { predicate: (query) => isSalesQueryKey(query.queryKey) },
+          (list) => applyRowDelta(list, sale, "INSERT")
+        );
+      } else {
+        qc.invalidateQueries({ queryKey: ["sales"] });
+      }
       qc.invalidateQueries({ queryKey: ["items"] });
       qc.invalidateQueries({ queryKey: ["stock_movements"] });
       qc.invalidateQueries({ queryKey: ["customers"] });

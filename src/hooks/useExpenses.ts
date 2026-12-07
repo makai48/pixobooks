@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapExpense } from "@/lib/mappers";
 import { getActiveBranchId, useActiveBranch } from "@/hooks/useBranches";
@@ -25,7 +26,7 @@ export function useExpenses() {
       if (error) throw error;
       return (data || []).map(mapExpense);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.normal,
   });
 }
 

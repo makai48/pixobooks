@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapAccountApprovalRequest } from "@/lib/mappers";
 import type { AccountApprovalRequest, Employee } from "@/types";
@@ -26,7 +27,7 @@ export function useAccountApprovalRequests() {
       if (error) throw error;
       return (data || []).map(mapAccountApprovalRequest) as AccountApprovalRequest[];
     },
-    refetchInterval: 8000,
+    refetchInterval: POLL.live,
     refetchOnWindowFocus: true,
   });
 }

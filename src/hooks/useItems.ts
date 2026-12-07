@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapItem } from "@/lib/mappers";
 import type { Item } from "@/types";
@@ -18,7 +19,10 @@ export function useItems() {
       if (error) throw error;
       return (data || []).map(mapItem);
     },
-    refetchInterval: 15000,
+    // No polling: item writes invalidate this key and Realtime patches other
+    // devices. A 15-second full-catalog refetch (images included) dominated
+    // egress on every screen.
+    refetchInterval: POLL.off,
   });
 }
 

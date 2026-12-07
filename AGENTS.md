@@ -7,7 +7,7 @@ PixoBooks is a multi-business POS and business-management PWA built with Vite 5,
 - `npm run dev` — local dev server on `http://localhost:8080` (base `/`).
 - `npm run typecheck` — `tsc -b --pretty false`.
 - `npm run lint` — ESLint.
-- `npm run test` — Vitest (467 tests).
+- `npm run test` — Vitest (490 tests).
 - `npm run build` — typecheck + production build (base `/`).
 
 Run typecheck, lint, build, and tests before calling a non-trivial change done.
@@ -21,6 +21,16 @@ Run typecheck, lint, build, and tests before calling a non-trivial change done.
 - The `audit_adjustment_transaction` trigger must read `new.created_by::text` (works for both column types) and must swallow its own errors — an audit row can never reject a real stock movement. `stock_movements.source_type` must accept all seven values (`sale`, `sale_void`, `po_receipt`, `po_return`, `adjustment`, `stocktake`, `opening`); an older copy of the ledger migration shipped a shorter CHECK, so `stocktake`/`opening` rows were rejected with `23514`.
 - Repair migrations of this kind are verified against a real Postgres engine (PGlite/WASM) with a deliberately drifted schema — both `created_by` types, the legacy overload, the short CHECK and the old audit trigger — before shipping; the harness is temporary and not committed. Recreate it when changing the writer again.
 - Bulk uploads (`StockTaking` worksheet) apply line by line, keep going after a failure, and report `N adjusted · N unchanged · N failed` with the real reason per line. Never abort the whole sheet because one item failed.
+
+## Egress and live updates
+- **Lists ask for what they show.** Select explicit columns on hot paths, never `*`, and never an image/base64 column in a list query. Images belong in Storage (or R2) with the row holding the URL/key; a base64 blob in a row is re-downloaded on every fetch of that table.
+- **No polling on a large feed.** `POLL` in `src/lib/egress.ts` is the only allowed cadence (`live` 30 s, `normal` 2 min, `catalog` 5 min, `off`). A query returning more than ~100 rows uses `POLL.off` and is refreshed by Realtime, a mutation, or a user action. Never add a `refetchInterval` without a comment naming why it must poll.
+- **`useRealtimeSync` (mounted by AppLayout) patches the cache from one Realtime channel per business** - sales rows are merged with `applyRowDelta`, so a change costs one row, not the table. Never invalidate `["sales"]` from an event handler; invalidate only small derived caches (`daily_balancing`, `live_opening_balance`, `sale_payments`, `held_tickets`, `items`) and debounce them.
+- **Realtime is optional, never required.** With no publication (or offline) no events arrive and the app must keep working from its persisted cache + mutation invalidation. Never make a screen depend on the socket.
+- **Reports read aggregates, not the ledger.** `public.sales_daily_summary` (day × branch × cashier) is exposed only through the tenant-filtered `public.sales_daily_summary_report(from,to)` security-definer RPC. The materialized view has no RLS: it is revoked from `anon`/`authenticated` and must never be queried directly by the client.
+- **Namespace database objects you create; never assume an existing object is yours.** A database can already hold an object with a familiar name from an earlier experiment (a foreign `sales_daily` broke the first version of the egress pack with `42703 column d.branch_id does not exist`). Check `pg_class`/`pg_attribute` for its real shape, use a distinctive name, and leave anything you did not create untouched. `information_schema.columns` does not list materialized views - introspect them through `pg_attribute`.
+- **Measure before optimising.** In dev, `__egressSummary()` prints bytes per Supabase endpoint; the meter wraps `fetch` and never alters a response.
+- `supabase/migrations/20261209000001_egress_aggregates_realtime.sql` (realtime publication, window index, daily aggregate, refresh cron) is the owner's action; the client works without it but loses live cross-device updates. It is idempotent and was verified in PGlite against a mock multi-tenant schema.
 
 ## Layout and routing
 - `src/components/layout/AppLayout.tsx` owns the app shell. `<main>` is the scroll container (`overflow-auto`).

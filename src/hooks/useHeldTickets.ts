@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapHeldTicket } from "@/lib/mappers";
 import { getActiveBranchId, useActiveBranch } from "@/hooks/useBranches";
@@ -35,7 +36,7 @@ export function useHeldTickets() {
       if (error) throw error;
       return (data || []).map(mapHeldTicket);
     },
-    refetchInterval: 10000,
+    refetchInterval: POLL.live,
   });
 }
 

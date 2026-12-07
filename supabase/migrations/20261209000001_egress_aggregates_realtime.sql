@@ -1,0 +1,224 @@
+-- Egress pack: keep the live feed cheap and the reports small.
+--
+-- 1. Realtime publication for the tables the app patches live, so no screen
+--    has to poll them.
+-- 2. A window index for the sales list queries.
+-- 3. A daily aggregate (per branch, per cashier) so a report reads a few KB
+--    instead of the whole ledger, exposed through a tenant-filtered RPC.
+--
+-- Apply in the dashboard SQL editor. Safe to re-run: every step checks what
+-- already exists. Nothing is dropped and no data is changed.
+--
+-- All objects are namespaced under `sales_daily_summary`. A `sales_daily`
+-- object created by an earlier experiment is never read or modified.
+
+-- ---------------------------------------------------------------------------
+-- 1. Realtime for the small tables
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  t text;
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    raise notice 'supabase_realtime publication not found - skipped';
+    return;
+  end if;
+
+  foreach t in array array['sales', 'held_tickets', 'items', 'notifications'] loop
+    if to_regclass('public.' || t) is null then
+      continue;
+    end if;
+    if exists (
+      select 1 from pg_publication_tables
+       where pubname = 'supabase_realtime'
+         and schemaname = 'public'
+         and tablename = t
+    ) then
+      continue;
+    end if;
+    execute format('alter publication supabase_realtime add table public.%I', t);
+    raise notice 'realtime enabled for public.%', t;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 2. Index for the windowed sales reads (business + branch + newest first)
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.sales') is null then
+    raise notice 'public.sales missing - index skipped';
+    return;
+  end if;
+  execute 'create index if not exists sales_business_branch_created_idx'
+       || ' on public.sales (business_id, branch_id, created_at desc)';
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 3. Daily aggregate + tenant-filtered report RPC
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_view constant text := 'sales_daily_summary';
+  v_profit text;
+  v_branch text;
+  v_cashier text;
+begin
+  if to_regclass('public.sales') is null then
+    raise notice 'public.sales missing - aggregate skipped';
+    return;
+  end if;
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'sales'
+       and column_name in ('business_id', 'created_at', 'total')
+     group by table_name having count(*) = 3
+  ) then
+    raise notice 'sales lacks business_id/created_at/total - aggregate skipped';
+    return;
+  end if;
+
+  v_profit := case when exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'sales' and column_name = 'profit'
+  ) then 'coalesce(sum(profit), 0)' else '0' end;
+
+  v_branch := case when exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'sales' and column_name = 'branch_id'
+  ) then 'coalesce(branch_id, ''00000000-0000-0000-0000-000000000000''::uuid)'
+  else '''00000000-0000-0000-0000-000000000000''::uuid' end;
+
+  v_cashier := case when exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'sales' and column_name = 'cashier_id'
+  ) then 'coalesce(cashier_id, ''00000000-0000-0000-0000-000000000000''::uuid)'
+  else '''00000000-0000-0000-0000-000000000000''::uuid' end;
+
+  if to_regclass('public.' || v_view) is null then
+    execute format($mv$
+      create materialized view public.%I as
+      select business_id,
+             %s as branch_id,
+             (created_at at time zone 'utc')::date as day,
+             %s as cashier_id,
+             count(*)::bigint as sales_count,
+             coalesce(sum(total), 0)::numeric as revenue,
+             (%s)::numeric as profit
+        from public.sales
+       group by 1, 2, 3, 4
+    $mv$, v_view, v_branch, v_cashier, v_profit);
+
+    execute format(
+      'create unique index if not exists %I on public.%I (business_id, branch_id, day, cashier_id)',
+      v_view || '_key', v_view);
+    execute format(
+      'create index if not exists %I on public.%I (day)',
+      v_view || '_day_idx', v_view);
+    raise notice 'created public.%', v_view;
+  end if;
+end $$;
+
+do $$
+declare
+  v_view constant text := 'sales_daily_summary';
+begin
+  if to_regclass('public.' || v_view) is null then
+    return;
+  end if;
+  if not exists (
+    select 1
+      from pg_attribute a
+      join pg_class c on c.oid = a.attrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public'
+       and c.relname = v_view
+       and a.attname = 'branch_id'
+       and a.attnum > 0
+       and not a.attisdropped
+  ) then
+    raise notice 'public.% exists but is not the expected aggregate - left untouched', v_view;
+    return;
+  end if;
+
+  -- The view is never exposed directly: a materialized view cannot carry RLS,
+  -- so cross-tenant rows would leak. Only the RPC below may read it.
+  execute format('revoke all on public.%I from anon, authenticated', v_view);
+
+  execute format($fn$
+    create or replace function public.sales_daily_summary_report(p_from date, p_to date)
+    returns table (
+      branch_id uuid, day date, cashier_id uuid,
+      sales_count bigint, revenue numeric, profit numeric
+    )
+    language sql
+    security definer
+    set search_path = pg_catalog, public
+    as $body$
+      select d.branch_id, d.day, d.cashier_id, d.sales_count, d.revenue, d.profit
+        from public.%I d
+       where d.day between p_from and p_to
+         and d.business_id in (
+           select bm.business_id
+             from public.business_members bm
+            where bm.user_id = auth.uid()
+         )
+       order by d.day desc, d.cashier_id
+    $body$
+  $fn$, v_view);
+
+  execute 'revoke all on function public.sales_daily_summary_report(date, date) from public, anon';
+  execute 'grant execute on function public.sales_daily_summary_report(date, date) to authenticated';
+
+  execute format($fn$
+    create or replace function public.refresh_sales_daily_summary()
+    returns void
+    language plpgsql
+    security definer
+    set search_path = pg_catalog, public
+    as $body$
+    begin
+      if to_regclass('public.%I') is not null then
+        refresh materialized view concurrently public.%I;
+      end if;
+    end
+    $body$
+  $fn$, v_view, v_view);
+
+  execute 'revoke all on function public.refresh_sales_daily_summary() from public, anon, authenticated';
+  execute 'grant execute on function public.refresh_sales_daily_summary() to service_role';
+end $$;
+
+-- Refresh every five minutes when pg_cron is available (the notification stack
+-- already uses it). Without it, call public.refresh_sales_daily_summary()
+-- manually or from an edge function.
+do $$
+declare
+  v_job constant text := 'sales-daily-summary-refresh';
+begin
+  if to_regclass('cron.job') is null then
+    raise notice 'pg_cron not installed - call public.refresh_sales_daily_summary() manually';
+    return;
+  end if;
+  if not exists (select 1 from cron.job where jobname = v_job) then
+    perform cron.schedule(v_job, '*/5 * * * *', 'select public.refresh_sales_daily_summary()');
+    raise notice 'scheduled % every 5 minutes', v_job;
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Verdict: realtime_tables should be 4, the rest true.
+-- ---------------------------------------------------------------------------
+select
+  (select count(*) from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename in ('sales', 'held_tickets', 'items', 'notifications'))
+    as realtime_tables,
+  exists (select 1 from pg_indexes
+           where schemaname = 'public'
+             and indexname = 'sales_business_branch_created_idx') as window_index,
+  to_regclass('public.sales_daily_summary') is not null as daily_view,
+  to_regprocedure('public.sales_daily_summary_report(date,date)') is not null as report_rpc;

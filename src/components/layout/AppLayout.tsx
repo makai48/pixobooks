@@ -7,6 +7,7 @@ import InventoryTabs from "./InventoryTabs";
 import ImportJobBanner from "@/components/features/settings/ImportJobBanner";
 import NotificationClickListener from "@/components/notifications/NotificationClickListener";
 import { useNotificationRuntime } from "@/hooks/useNotificationRuntime";
+import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import {
   setActiveBusiness,
   useActiveBusiness,
@@ -52,6 +53,10 @@ export default function AppLayout() {
   // Keeps the business rules under observation and announces anything new
   // that reaches this person's inbox. Mounted once, for every route.
   useNotificationRuntime();
+  // Live cache updates from Realtime (one channel per business, paused while
+  // the tab is hidden). Without a Realtime publication this is a no-op and
+  // the app keeps working from its cache.
+  useRealtimeSync();
   // Sidebar collapse state is now user-driven ONLY. It never toggles
   // automatically on route changes — the collapse button is the single
   // source of truth. The last user choice is persisted across reloads.

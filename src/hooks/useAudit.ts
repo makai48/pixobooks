@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import type { AuditLogRow } from "@/types";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
@@ -19,6 +20,6 @@ export function useAuditLogs(limit = 500) {
       if (error) throw error;
       return (data || []) as AuditLogRow[];
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.normal,
   });
 }

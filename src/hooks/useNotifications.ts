@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { useAuth } from "@/hooks/useAuth";
@@ -46,7 +47,7 @@ export function useNotifications() {
     },
     enabled: businessId !== "none",
     staleTime: 20_000,
-    refetchInterval: 60_000,
+    refetchInterval: POLL.normal,
     refetchOnWindowFocus: true,
   });
 }

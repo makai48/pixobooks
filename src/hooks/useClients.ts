@@ -10,6 +10,7 @@
  * MUST remain distinct.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { POLL } from "@/lib/egress";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
@@ -56,7 +57,7 @@ export function useClientAccounts(activeOnly = false) {
       if (error) throw error;
       return (data || []).map(mapClientAccount);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.normal,
   });
 }
 
@@ -148,7 +149,7 @@ export function useClientServices(clientId?: string | null) {
       if (error) throw error;
       return (data || []).map(mapClientService);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.normal,
   });
 }
 
@@ -230,7 +231,7 @@ export function useClientWorkEntries(params?: {
       if (error) throw error;
       return (data || []).map(mapClientWorkEntry);
     },
-    refetchInterval: 10000,
+    refetchInterval: POLL.live,
   });
 }
 
@@ -396,7 +397,7 @@ export function useClientBillingPeriods(clientId?: string | null) {
       if (error) throw error;
       return (data || []).map(mapClientBillingPeriod);
     },
-    refetchInterval: 30000,
+    refetchInterval: POLL.normal,
   });
 }
 
@@ -429,7 +430,7 @@ export function useClientInvoices(params?: {
       if (error) throw error;
       return (data || []).map(mapClientInvoice);
     },
-    refetchInterval: 5000,
+    refetchInterval: POLL.live,
     refetchOnWindowFocus: true,
   });
 }
@@ -991,7 +992,7 @@ export function useClientInvoicePayments(params?: {
       if (error) throw error;
       return (data || []).map(mapClientInvoicePayment);
     },
-    refetchInterval: 5000,
+    refetchInterval: POLL.live,
     refetchOnWindowFocus: true,
   });
 }
