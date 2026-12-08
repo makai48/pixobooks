@@ -60,7 +60,10 @@ export default function SearchableSelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, options]);
 
-  const query = text.trim().toLowerCase();
+  // Only an actual edit filters. A committed value fills the input with the
+  // selected label, and using that as the query hid every other option - the
+  // dropdown looked like it was missing units until the text was cleared.
+  const query = dirty ? text.trim().toLowerCase() : "";
   const matches = useMemo(() => {
     if (!query) return options;
     return options.filter((o) => o.label.toLowerCase().includes(query));

@@ -335,7 +335,7 @@ export default function Employees() {
       {txnPolicy?.enabled && canViewTxn && (
         <div className="paper-card p-2.5 md:p-3">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 md:gap-3">
-            <div className="flex-1 min-w-[160px] text-[9px] md:text-[11px] text-ink-mute leading-snug">
+            <div className="flex-1 min-w-[160px] text-[11px] md:text-[11px] text-ink-mute leading-snug">
               <span className="font-semibold text-ink">Transaction allowance</span>
               <span className="hidden lg:inline">
                 {" · "}
@@ -371,7 +371,7 @@ export default function Employees() {
                       {p.employeeName}
                       <span className="font-normal text-ink-mute"> · {p.periodLabel} · {p.count} txns</span>
                     </div>
-                    <div className="text-[8px] md:text-[9px] text-ink-mute uppercase tracking-wide">
+                    <div className="text-[10px] md:text-[11px] text-ink-mute uppercase tracking-wide">
                       {p.allowanceName}
                     </div>
                   </div>
@@ -396,7 +396,7 @@ export default function Employees() {
                       </button>
                     </>
                   ) : (
-                    <span className="chip bg-yellow-reg/10 text-yellow-reg border border-yellow-reg/30 text-[9px] md:text-[10px] shrink-0">
+                    <span className="chip bg-yellow-reg/10 text-yellow-reg border border-yellow-reg/30 text-[10px] md:text-[11px] shrink-0">
                       Awaiting {txnPolicy.approverRole === "accountant" ? "accounting" : "manager"}
                     </span>
                   )}
@@ -413,71 +413,96 @@ export default function Employees() {
            mobileRosterOpen ? "flex" : "hidden lg:flex"
          )}
        >
-        <div className="p-2.5 md:p-3 border-b flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[7px] md:text-[11px] uppercase tracking-wide md:tracking-widest text-ink-mute">Team members</div>
-            <h2 className="font-display text-sm md:text-lg font-bold">All employees</h2>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {canSeeAllAvatars && (
+        <div className="border-b p-2.5 md:p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="truncate text-[10px] uppercase leading-none tracking-wide text-ink-mute">
+                Team members
+                <span className="ml-1 font-semibold text-ink/60">{employees.length}</span>
+              </div>
+              <h2 className="mt-1 truncate font-display text-[15px] font-bold leading-tight md:text-base">
+                All employees
+              </h2>
+            </div>
+            {/* Icon-only by design: the roster column is 280px, so labels would
+                crush the title. Titles and aria-labels carry the meaning. */}
+            <div className="flex shrink-0 items-center gap-1">
+              {canSeeAllAvatars && (
+                <button
+                  onClick={() => setAvatarsOpen(true)}
+                  className="btn btn-outline btn-sm h-10 w-10 p-0 md:h-8 md:w-8"
+                  title="See every team photo"
+                  aria-label="See every team photo"
+                >
+                  <Images className="h-4 w-4" />
+                </button>
+              )}
               <button
-                onClick={() => setAvatarsOpen(true)}
-                className="btn btn-outline btn-sm max-md:w-7 max-md:px-0"
-                title="See every team photo"
+                onClick={() => setInvitesOpen(true)}
+                className="btn btn-outline btn-sm h-10 w-10 p-0 md:h-8 md:w-8"
+                title="Sent invites — status, resend and revoke"
+                aria-label="Sent invites"
               >
-                <Images className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                <span className="hidden sm:inline">Photos</span>
+                <Eye className="h-4 w-4" />
               </button>
-            )}
-            <button
-              onClick={() => setInvitesOpen(true)}
-                className="btn btn-outline btn-sm max-md:w-7 max-md:px-0"
-              title="Sent invites — status, resend and revoke"
-            >
-              <Eye className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                <span className="hidden sm:inline">Invites</span>
-            </button>
-            {canDelete && importedStaff.length > 0 && (
-              <button
-                onClick={cleanImported}
-                disabled={cleaning}
-                className="btn btn-outline btn-sm max-md:w-7 max-md:px-0 text-danger border-danger/40"
-                title="Remove profiles that arrived via file import (no invite trail). Admin and invited employees are kept."
-              >
-                <Trash2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                  <span className="hidden sm:inline">
-                  {cleaning ? "Cleaning..." : `Clean imported (${importedStaff.length})`}
-                </span>
-              </button>
-            )}
-            {canInvite && (
-              <button
-                onClick={() => {
-                  if (!canAddUser(employees.length, settings)) {
-                    upgradeToast(`More than ${getPlanLimits(settings).users} team members`);
-                    return;
-                  }
-                  setInviteOpen(true);
-                }}
-                className="btn btn-primary btn-sm max-md:w-7 max-md:px-0"
-              >
-                <UserPlus className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                 <span className="hidden sm:inline">Add</span>
-              </button>
-            )}
+              {canDelete && importedStaff.length > 0 && (
+                <button
+                  onClick={cleanImported}
+                  disabled={cleaning}
+                  className="btn btn-outline btn-sm h-10 w-10 p-0 text-danger border-danger/40 md:h-8 md:w-8"
+                  title="Remove profiles that arrived via file import (no invite trail). Admin and invited employees are kept."
+                  aria-label={cleaning ? "Cleaning imported profiles" : `Clean ${importedStaff.length} imported profiles`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+              {canInvite && (
+                <button
+                  onClick={() => {
+                    if (!canAddUser(employees.length, settings)) {
+                      upgradeToast(`More than ${getPlanLimits(settings).users} team members`);
+                      return;
+                    }
+                    setInviteOpen(true);
+                  }}
+                  className="btn btn-primary btn-sm h-10 w-10 p-0 md:h-8 md:w-8"
+                  title="Add team member"
+                  aria-label="Add team member"
+                >
+                  <UserPlus className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <div className="flex-1 overflow-auto max-h-[44vh] lg:max-h-none scroll-lined">
           {isLoading ? (
             <div className="p-4 md:p-6 text-ink-mute text-xs md:text-sm">Loading...</div>
           ) : employees.length === 0 ? (
-            <div className="p-4 md:p-6 text-ink-mute text-xs md:text-sm text-center">No employees yet.</div>
+            <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-magenta-reg/10 text-magenta-reg">
+                <UserPlus className="h-5 w-5" />
+              </div>
+              <div className="text-sm font-semibold">No team members yet</div>
+              <p className="max-w-[220px] text-xs leading-snug text-ink-mute">
+                Invite your first employee - they receive a temporary password and can sign in right away.
+              </p>
+              {canInvite && (
+                <button
+                  onClick={() => setInviteOpen(true)}
+                  className="btn btn-primary btn-sm mt-1"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Invite employee
+                </button>
+              )}
+            </div>
           ) : (
             employees.map((e) => (
               <div
                 key={e.id}
                 className={cn(
-                  "w-full h-[46px] md:h-[62px] px-2 md:px-3 border-b flex items-center gap-1.5 md:gap-2 transition",
+                  "team-roster-row w-full min-h-[56px] md:h-[62px] px-2 md:px-3 border-b flex items-center gap-1.5 md:gap-2 transition",
                   selected?.id === e.id ? "bg-paper" : "hover:bg-paper/50"
                 )}
               >
@@ -499,10 +524,10 @@ export default function Employees() {
                     <div className="font-semibold truncate flex items-center gap-1.5 text-[11px] md:text-sm leading-tight">
                       <span className="truncate">{e.name}</span>
                       {e.id === profile?.id && (
-                        <span className="text-[8px] md:text-[10px] uppercase tracking-widest text-magenta-reg">you</span>
+                        <span className="text-[10px] md:text-[10px] uppercase tracking-widest text-magenta-reg">you</span>
                       )}
                     </div>
-                    <div className="text-[9px] md:text-[11px] text-ink-mute truncate flex items-center gap-1 leading-tight">
+                    <div className="text-[11px] md:text-[11px] text-ink-mute truncate flex items-center gap-1 leading-tight">
                       <span>{e.role} · {e.permissions.length} perms</span>
                     </div>
                     <div className="hidden md:block">
@@ -553,7 +578,7 @@ export default function Employees() {
             <span className="text-[10px] font-semibold truncate">{selected.name}</span>
           </div>
           <div className="border-b flex items-center gap-1.5 px-2.5 md:px-4">
-            <div className="flex overflow-x-auto scrollbar-none">
+            <div className="team-tabs flex overflow-x-auto scrollbar-none">
             {(
               [
                 { k: "profile", label: "Profile", icon: UserIcon, perms: ["employees.manage", "users.permissions"] },
@@ -568,7 +593,7 @@ export default function Employees() {
                   key={k}
                   onClick={() => setTab(k)}
                   className={cn(
-                    "px-2.5 md:px-4 h-8 md:h-10 flex items-center gap-1 md:gap-2 text-[10px] md:text-sm font-semibold border-b-2 transition whitespace-nowrap",
+                    "team-tab px-2.5 md:px-4 h-8 md:h-10 flex items-center gap-1 md:gap-2 text-[11px] md:text-sm font-semibold border-b-2 transition whitespace-nowrap",
                     tab === k
                       ? "border-magenta-reg text-magenta-reg"
                       : "border-transparent text-ink-mute hover:text-ink"
@@ -634,7 +659,7 @@ function ApprovalPill({
   if (!status || status === "approved") {
     if (mustChange)
       return (
-        <span className="mt-0.5 inline-flex items-center gap-1 text-[9px] uppercase tracking-widest text-yellow-reg">
+        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] uppercase tracking-widest text-yellow-reg">
           <KeyRound className="w-2.5 h-2.5" /> Must change pwd
         </span>
       );
@@ -648,7 +673,7 @@ function ApprovalPill({
       : { label: "Rejected", color: "text-danger", icon: X };
   const Icon = meta.icon;
   return (
-    <span className={cn("mt-0.5 inline-flex items-center gap-1 text-[9px] uppercase tracking-widest", meta.color)}>
+    <span className={cn("mt-0.5 inline-flex items-center gap-1 text-[11px] uppercase tracking-widest", meta.color)}>
       <Icon className="w-2.5 h-2.5" /> {meta.label}
     </span>
   );
@@ -752,7 +777,7 @@ function InviteEmployeeModal({ onClose }: { onClose: () => void }) {
       <div className="team-modal paper-card w-full max-w-2xl overflow-hidden max-h-[95dvh] flex flex-col rounded-t-2xl md:rounded-xl">
         <div className="px-2.5 py-2 md:p-4 border-b flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <div className="text-[8px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
+            <div className="text-[10px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
               Add employee
             </div>
             <h2 className="font-display text-base md:text-xl font-bold truncate">
@@ -941,7 +966,7 @@ function InviteEmployeeModal({ onClose }: { onClose: () => void }) {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-[8px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute border-t pt-2 md:pt-3">
+    <div className="text-[10px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute border-t pt-2 md:pt-3">
       {children}
     </div>
   );
@@ -1123,7 +1148,7 @@ function FieldRow({
     <div className="flex items-start gap-2">
       <div className="text-ink-mute pt-0.5">{icon}</div>
       <div className="min-w-0 flex-1">
-        <div className="text-[9px] uppercase tracking-widest text-ink-mute">{label}</div>
+        <div className="text-[11px] uppercase tracking-widest text-ink-mute">{label}</div>
         <div className={cn("mt-0.5 text-sm break-all", mono && "font-mono", highlight && "font-bold text-magenta-reg text-base")}>
           {value}
         </div>
@@ -1290,7 +1315,7 @@ function SentInvitesModal({
       <div className="team-modal paper-card w-full max-w-3xl overflow-hidden max-h-[95dvh] flex flex-col rounded-t-2xl md:rounded-xl">
         <div className="px-2.5 py-2 md:p-4 border-b flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <div className="text-[8px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
+            <div className="text-[10px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
               Users &amp; permissions
             </div>
             <h2 className="font-display text-base md:text-xl font-bold truncate">
@@ -1644,10 +1669,10 @@ function ProfileTab({ employee, onDelete, canDelete }: { employee: Employee; onD
             {form.avatarUrl ? <img src={form.avatarUrl} alt="" className="w-full h-full object-cover" /> : employeeInitials(form.fullName || form.name)}
           </div>
           <div className="min-w-0">
-            <div className="text-[7px] uppercase tracking-[0.14em] text-ink-mute md:text-[9px]">Profile</div>
+            <div className="text-[10px] uppercase tracking-[0.14em] text-ink-mute md:text-[11px]">Profile</div>
             <h2 className="font-display text-base md:text-xl font-bold break-words">{form.name || form.fullName}</h2>
-            <div className="text-[9px] text-ink-mute break-all md:text-[10px]">{employee.email}</div>
-            <div className="text-[9px] text-ink-mute md:text-[10px]">Joined {formatDate(employee.createdAt)}</div>
+            <div className="text-[11px] text-ink-mute break-all md:text-[10px]">{employee.email}</div>
+            <div className="text-[11px] text-ink-mute md:text-[10px]">Joined {formatDate(employee.createdAt)}</div>
             <ApprovalPill status={employee.approvalStatus} mustChange={employee.mustChangePassword} />
           </div>
         </div>
@@ -1660,7 +1685,7 @@ function ProfileTab({ employee, onDelete, canDelete }: { employee: Employee; onD
             </label>
           )}
           <div className="flex items-center gap-1.5">
-            <span className="text-[9px] text-ink-mute md:text-xs">Active</span>
+            <span className="text-[11px] text-ink-mute md:text-xs">Active</span>
             <button onClick={() => setForm({ ...form, active: !form.active })} className={cn("w-10 h-5 rounded-full transition relative", form.active ? "bg-success" : "bg-ink/20")}>
               <span className={cn("absolute top-0.5 w-4 h-4 rounded-full bg-white transition", form.active ? "left-[21px]" : "left-0.5")} />
             </button>
@@ -1696,7 +1721,7 @@ function ProfileTab({ employee, onDelete, canDelete }: { employee: Employee; onD
               <span className="hidden sm:inline">Suggest</span>
             </button>
           </div>
-          <p className="mt-1 hidden text-[9px] text-ink-mute lg:block">
+          <p className="mt-1 hidden text-[11px] text-ink-mute lg:block">
             The name colleagues and receipts use. Defaults to first name + surname
             initial, e.g. Sheillah K.
           </p>
@@ -1824,9 +1849,9 @@ function PayrollTab({ employee }: { employee: Employee }) {
         meta={`${salary.payCycle} base cycle`}
         actions={
           canEdit ? (
-            <span className="chip border border-success/30 bg-success/5 text-[9px] text-success">Editable</span>
+            <span className="chip border border-success/30 bg-success/5 text-[11px] text-success">Editable</span>
           ) : (
-            <span className="chip border border-line text-[9px] text-ink-mute">View only</span>
+            <span className="chip border border-line text-[11px] text-ink-mute">View only</span>
           )
         }
       />
@@ -2020,7 +2045,7 @@ function AttendanceTab({ employee }: { employee: Employee }) {
       <TabHeader
         icon={CalendarDays}
         kicker="Attendance"
-        actions={<span className="chip border border-line text-[9px] text-ink-mute">{stats.totalHours}h tracked</span>}
+        actions={<span className="chip border border-line text-[11px] text-ink-mute">{stats.totalHours}h tracked</span>}
       />
       <div className="grid grid-cols-3 md:grid-cols-5 gap-1.5 md:gap-2">
         <Stat label="Present" value={String(stats.present)} tone="success" />
@@ -2111,7 +2136,7 @@ function AttendanceTab({ employee }: { employee: Employee }) {
         )}
       </div>
 
-      <div className="grid grid-cols-7 gap-0.5 md:gap-1 text-center text-[8px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
+      <div className="grid grid-cols-7 gap-0.5 md:gap-1 text-center text-[10px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (<div key={d} className="pb-1">{d}</div>))}
       </div>
       <div className="grid grid-cols-7 gap-0.5 md:gap-1">
@@ -2131,12 +2156,12 @@ function AttendanceTab({ employee }: { employee: Employee }) {
             return (
             <button key={i} onClick={() => canEdit && cycleStatus(d, record?.status)} disabled={!inMonth || !canEdit} className={cn("aspect-square border rounded-md text-xs flex flex-col items-center justify-center transition relative", !inMonth && "opacity-30 cursor-default", meta?.color, isToday && "ring-2 ring-magenta-reg")} title={canEdit ? `${whenTitle}${meta ? ` · ${meta.label}` : ""}` : "View only"}>
               <div className="text-[10px] md:text-[11px] font-semibold">{d.getDate()}</div>
-              {meta && <div className="text-[9px] md:text-[10px] font-bold mt-0.5">{meta.symbol}</div>}
+              {meta && <div className="text-[10px] md:text-[11px] font-bold mt-0.5">{meta.symbol}</div>}
               {!meta && autoReady && (
                 <div className="mt-0.5 h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
               )}
               {!meta && txnCount > 0 && (
-                <div className="text-[8px] leading-none text-ink-mute mt-0.5">{txnCount}t</div>
+                <div className="text-[10px] leading-none text-ink-mute mt-0.5">{txnCount}t</div>
               )}
             </button>
           );
@@ -2250,7 +2275,7 @@ function PermissionsTab({ employee }: { employee: Employee }) {
           {[...grouped.entries()].map(([group, list]) => (
             <div key={group} className="paper-card p-2.5 md:p-3">
               <div className="flex items-center justify-between">
-                <div className="text-[7px] md:text-[11px] uppercase tracking-wide md:tracking-widest text-ink-mute">{group}</div>
+                <div className="text-[10px] md:text-[11px] uppercase tracking-wide md:tracking-widest text-ink-mute">{group}</div>
                 <button
                   onClick={() => {
                     const groupKeys = list.map((p) => p.key);
@@ -2310,7 +2335,7 @@ function SalaryStat({
 }) {
   return (
     <div className="paper-card p-2 md:p-3 min-w-0 overflow-hidden">
-      <div className="text-[7px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute truncate">
+      <div className="text-[10px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute truncate">
         {label}
       </div>
       <div
@@ -2333,7 +2358,7 @@ function SalaryStat({
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "success" | "danger" }) {
   return (
     <div className="paper-card p-2 md:p-3 min-w-0 overflow-hidden">
-      <div className="text-[7px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute truncate">{label}</div>
+      <div className="text-[10px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute truncate">{label}</div>
       <div className={cn(
         "font-display text-[12px] md:text-lg font-bold num mt-0.5 leading-tight break-words",
         tone === "success" && "text-success",
@@ -2422,7 +2447,7 @@ function AvatarsModal({
       <div className="team-modal paper-card w-full max-w-3xl overflow-hidden max-h-[95dvh] flex flex-col rounded-t-2xl md:rounded-xl">
         <div className="px-2.5 py-2 md:p-4 border-b flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <div className="text-[8px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
+            <div className="text-[10px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
               Team photos
             </div>
             <h2 className="font-display text-base md:text-xl font-bold truncate">
@@ -2461,12 +2486,12 @@ function AvatarsModal({
                       <div className="text-[10px] md:text-[11px] font-semibold truncate">
                         {e.name}
                       </div>
-                      <div className="text-[9px] md:text-[10px] text-ink-mute truncate">
+                      <div className="text-[10px] md:text-[11px] text-ink-mute truncate">
                         {e.role}
                       </div>
                     </div>
                     {!e.avatarUrl && (
-                      <span className="chip border border-yellow-reg/30 bg-yellow-reg/10 text-yellow-reg text-[8px] md:text-[9px]">
+                      <span className="chip border border-yellow-reg/30 bg-yellow-reg/10 text-yellow-reg text-[10px] md:text-[11px]">
                         No photo
                       </span>
                     )}
@@ -2514,13 +2539,13 @@ function TabHeader({
           <Icon className="h-3.5 w-3.5 md:h-4 md:w-4" strokeWidth={2} />
         </span>
         <div className="min-w-0">
-          <div className="text-[7px] uppercase tracking-[0.14em] text-ink-mute md:text-[9px]">
+          <div className="text-[10px] uppercase tracking-[0.14em] text-ink-mute md:text-[11px]">
             {kicker}
           </div>
           {title && (
             <h2 className="font-display text-sm font-bold leading-tight md:text-lg">{title}</h2>
           )}
-          {meta && <div className="text-[9px] text-ink-mute md:text-[10px]">{meta}</div>}
+          {meta && <div className="text-[11px] text-ink-mute md:text-[10px]">{meta}</div>}
         </div>
       </div>
       {actions && (

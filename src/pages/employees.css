@@ -9,6 +9,30 @@
     padding: 10px;
   }
 
+  /* Touch first: the roster row and the tabs are the primary targets, so
+     they meet the 44px minimum. Secondary icon buttons keep their compact
+     visual size (a 320px header cannot hold four 44px buttons) but are
+     spaced 8px apart to avoid mis-taps. */
+  .team-page .team-roster-row {
+    min-height: 56px;
+  }
+
+  .team-page .team-roster-row > button {
+    min-height: 44px;
+  }
+
+  .team-page .team-tab {
+    min-height: 44px;
+  }
+
+  .team-page .btn {
+    min-height: 40px;
+  }
+
+  .team-page .btn-sm {
+    min-width: 36px;
+  }
+
   .team-page .input,
   .team-page .select-glass {
     height: 34px;
@@ -129,5 +153,48 @@
   /* Desktop keeps the shared app rhythm: 36px controls. */
   .team-page .phone-dial {
     height: 36px;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Interaction craft: visible focus, tactile press, deliberate motion.
+ * Only transform/opacity/colour animate; motion is opt-out friendly.
+ * ------------------------------------------------------------------ */
+.team-page :focus-visible {
+  outline: 2px solid hsl(var(--ink));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.team-page .btn,
+.team-page .team-tab,
+.team-page .team-roster-row > button {
+  transition:
+    background-color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .team-page .btn:active:not(:disabled),
+  .team-page .team-roster-row > button:active {
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-page .btn,
+  .team-page .team-tab,
+  .team-page .team-roster-row > button {
+    transition-duration: 0ms;
+  }
+}
+
+/* Tab strip: a soft edge says "there is more to the right" on phones. */
+@media (max-width: 767px) {
+  .team-page .team-tabs {
+    mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
   }
 }

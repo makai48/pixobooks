@@ -20,7 +20,9 @@
 --   1. Groups every identity by `lower(btrim(email))` across `auth.users` and
 --      `user_profiles` (including profiles with no auth row).
 --   2. Picks one survivor per email: an account that can actually sign in
---      first, then the one used most recently, then the oldest account.
+--      first, then the OLDEST account, then the most recently used one.
+--      (Recency is attacker-controllable - a newer case-variant signup - so it
+--      must never decide who keeps the history.)
 --   3. Re-points EVERY column that stores an identity (created_by, actor_id,
 --      cashier_id, employee_id, user_id, owner_id, approved_by, received_by,
 --      ...) from the duplicates to the survivor, and keeps the paired
@@ -28,9 +30,11 @@
 --      that hold the uuid (the deployed `stock_adjustments.created_by` is text
 --      on some installations) are covered; a text column that holds a name is
 --      left alone.
---   4. Merges memberships (highest role wins), moves a profile onto a
---      survivor that has none, copies profile fields the survivor is missing,
---      then removes the duplicate identity.
+--   4. Keeps the survivor's memberships (a role merge is an explicit admin
+--      action, never a side effect of a delete), gives a survivor without a
+--      profile a minimal one, copies profile fields the survivor is missing,
+--      then removes the duplicate identity - and only when nothing still
+--      references it.
 --   5. Normalises emails, adds a unique index on the normalised address, and a
 --      trigger that lowercases the address on write — so a second row for the
 --      same email is rejected instead of silently created.
@@ -59,6 +63,39 @@
 -- 1. Move every reference to one identity onto another.
 --    Shared by the merge below and by the delete trigger in step 3.
 -- ---------------------------------------------------------------------------
+
+-- Every public column that can store an identity, in one place so the writer
+-- and the verifier can never disagree.
+create or replace function public.identity_columns()
+returns table (table_name text, column_name text, udt_name text)
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $fn$
+  select col.table_name::text, col.column_name::text, col.udt_name::text
+    from information_schema.columns col
+    join pg_class pc on pc.relname = col.table_name
+    join pg_namespace pn
+      on pn.oid = pc.relnamespace and pn.nspname = col.table_schema
+   where col.table_schema = 'public'
+     and col.udt_name in ('uuid', 'text', 'varchar', 'bpchar')
+     and col.column_name = any (array[
+       'created_by', 'updated_by', 'deleted_by', 'actor_id', 'user_id',
+       'cashier_id', 'employee_id', 'staff_id', 'sold_by', 'approved_by',
+       'requested_by', 'performed_by', 'recorded_by', 'uploaded_by',
+       'invited_by', 'assigned_to', 'manager_id', 'supervisor_id', 'owner_id',
+       'closed_by', 'opened_by', 'voided_by', 'adjusted_by', 'received_by',
+       'paid_by', 'prepared_by', 'delivered_by', 'reviewed_by', 'verified_by',
+       'submitted_by', 'sent_by', 'cancelled_by', 'returned_by',
+       'reconciled_by', 'created_by_id'
+     ])
+     and pc.relkind in ('r', 'p')
+     and not (col.table_name = 'user_profiles' and col.column_name = 'id')
+     and col.table_name <> 'business_members'
+   order by 1, 2
+$fn$;
+
 create or replace function public.identity_repoint(
   p_from uuid,
   p_to uuid,
@@ -67,25 +104,16 @@ create or replace function public.identity_repoint(
 returns bigint
 language plpgsql
 security definer
-set search_path = pg_catalog, public, auth
+set search_path = pg_catalog, public
 as $fn$
 declare
-  c_cols constant text[] := array[
-    'created_by', 'updated_by', 'deleted_by', 'actor_id', 'user_id',
-    'cashier_id', 'employee_id', 'staff_id', 'sold_by', 'approved_by',
-    'requested_by', 'performed_by', 'recorded_by', 'uploaded_by',
-    'invited_by', 'assigned_to', 'manager_id', 'supervisor_id', 'owner_id',
-    'closed_by', 'opened_by', 'voided_by', 'adjusted_by', 'received_by',
-    'paid_by', 'prepared_by', 'delivered_by', 'reviewed_by', 'verified_by',
-    'submitted_by', 'sent_by', 'cancelled_by', 'returned_by',
-    'reconciled_by', 'created_by_id'
-  ];
   m record;
   c record;
+  r record;
   v_to_name text;
   v_name_col text;
-  v_n bigint;
   v_total bigint := 0;
+  v_failures text := '';
 begin
   if p_from is null or p_to is null or p_from = p_to then
     return 0;
@@ -118,10 +146,11 @@ begin
     select u.email into v_to_name from auth.users u where u.id = p_to;
   end if;
 
-  -- Memberships: never leave two rows for one business. The higher role wins
-  -- so a promotion made on the duplicate is not lost.
+  -- Memberships: never leave two rows for one business. The survivor keeps
+  -- its role: promoting it here would let any profile deletion grant
+  -- privileges across tenants. A role merge is an explicit admin action.
   for m in
-    select bm.business_id, bm.role
+    select bm.business_id
       from public.business_members bm
      where bm.user_id = p_from
   loop
@@ -129,16 +158,6 @@ begin
       select 1 from public.business_members x
        where x.business_id = m.business_id and x.user_id = p_to
     ) then
-      update public.business_members x
-         set role = case
-           when (case lower(coalesce(m.role, ''))
-                   when 'owner' then 4 when 'admin' then 3
-                   when 'manager' then 2 else 1 end)
-              > (case lower(coalesce(x.role, ''))
-                   when 'owner' then 4 when 'admin' then 3
-                   when 'manager' then 2 else 1 end)
-           then m.role else x.role end
-       where x.business_id = m.business_id and x.user_id = p_to;
       delete from public.business_members
        where business_id = m.business_id and user_id = p_from;
     else
@@ -149,25 +168,10 @@ begin
     v_total := v_total + 1;
   end loop;
 
-  -- Every identity reference in the database. `created_by` and friends are
-  -- uuid on most installations but text on some (the deployed
-  -- `stock_adjustments` is the known case); a text column is only touched
-  -- when it holds exactly the duplicate's uuid, so a name snapshot is never
-  -- rewritten by mistake.
-  for c in
-    select col.table_name, col.column_name, col.udt_name
-      from information_schema.columns col
-      join pg_class pc on pc.relname = col.table_name
-      join pg_namespace pn
-        on pn.oid = pc.relnamespace and pn.nspname = col.table_schema
-     where col.table_schema = 'public'
-       and col.udt_name in ('uuid', 'text', 'varchar', 'bpchar')
-       and col.column_name = any (c_cols)
-       and pc.relkind in ('r', 'p')
-       and not (col.table_name = 'user_profiles' and col.column_name = 'id')
-       and col.table_name <> 'business_members'
-     order by col.table_name, col.column_name
-  loop
+  -- Every identity reference in the database, one row at a time. A single
+  -- conflicting row is skipped with a warning - it must never take the rest of
+  -- the duplicate's history with it.
+  for c in select * from public.identity_columns() loop
     v_name_col := null;
 
     -- A `<prefix>_name` snapshot column, when the table keeps one.
@@ -183,58 +187,92 @@ begin
            end
      limit 1;
 
-    begin
-      if c.udt_name = 'uuid' then
-        if v_name_col is not null and v_to_name is not null then
-          execute format(
-            'update public.%I set %I = $1, %I = $2 where %I = $3',
-            c.table_name, c.column_name, v_name_col, c.column_name
-          ) using p_to, v_to_name, p_from;
-        else
-          execute format(
-            'update public.%I set %I = $1 where %I = $2',
-            c.table_name, c.column_name, c.column_name
-          ) using p_to, p_from;
-        end if;
-      else
-        if v_name_col is not null and v_to_name is not null then
-          execute format(
-            'update public.%I set %I = $1, %I = $2 where %I = $3',
-            c.table_name, c.column_name, v_name_col, c.column_name
-          ) using p_to::text, v_to_name, p_from::text;
-        else
-          execute format(
-            'update public.%I set %I = $1 where %I = $2',
-            c.table_name, c.column_name, c.column_name
-          ) using p_to::text, p_from::text;
-        end if;
-      end if;
-      get diagnostics v_n = row_count;
-      v_total := v_total + v_n;
-    exception
-      when unique_violation then
-        -- The survivor already has the equivalent row (a unique index on
-        -- user + kind/date/...). The duplicate's copy is the one to drop.
-        begin
-          if c.udt_name = 'uuid' then
+    for r in
+      execute format(
+        'select ctid::text from public.%I where %I::text = $1',
+        c.table_name, c.column_name
+      ) using p_from::text
+    loop
+      begin
+        if c.udt_name = 'uuid' then
+          if v_name_col is not null and v_to_name is not null then
             execute format(
-              'delete from public.%I where %I = $1',
-              c.table_name, c.column_name
-            ) using p_from;
+              'update public.%I set %I = $1, %I = $2 where ctid = $3::tid',
+              c.table_name, c.column_name, v_name_col
+            ) using p_to, v_to_name, r.ctid;
           else
             execute format(
-              'delete from public.%I where %I = $1',
+              'update public.%I set %I = $1 where ctid = $2::tid',
               c.table_name, c.column_name
-            ) using p_from::text;
+            ) using p_to, r.ctid;
           end if;
-        exception when others then
-          null;
-        end;
-      when others then
-        null;
-    end;
+        else
+          if v_name_col is not null and v_to_name is not null then
+            execute format(
+              'update public.%I set %I = $1, %I = $2 where ctid = $3::tid',
+              c.table_name, c.column_name, v_name_col
+            ) using p_to::text, v_to_name, r.ctid;
+          else
+            execute format(
+              'update public.%I set %I = $1 where ctid = $2::tid',
+              c.table_name, c.column_name
+            ) using p_to::text, r.ctid;
+          end if;
+        end if;
+        v_total := v_total + 1;
+      exception
+        when unique_violation then
+          -- The survivor already has the equivalent row (a unique key on
+          -- user + day + kind...). This one row is the duplicate's copy: merge
+          -- it away individually, never the rest of the column.
+          begin
+            execute format(
+              'delete from public.%I where ctid = $1::tid',
+              c.table_name
+            ) using r.ctid;
+            v_total := v_total + 1;
+          exception when others then
+            v_failures := v_failures || format(
+              '%s.%s(%s): %s; ', c.table_name, c.column_name, r.ctid, sqlerrm);
+          end;
+        when others then
+          v_failures := v_failures || format(
+            '%s.%s(%s): %s; ', c.table_name, c.column_name, r.ctid, sqlerrm);
+      end;
+    end loop;
+
+    if v_failures <> '' then
+      raise warning 'identity_repoint left rows behind: %', v_failures;
+      v_failures := '';
+    end if;
   end loop;
 
+  return v_total;
+end;
+$fn$;
+
+-- How many rows still point at an identity. Used before deleting it: a
+-- partial repoint must never strand history on a deleted id.
+create or replace function public.identity_references(p_id uuid)
+returns bigint
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public
+as $fn$
+declare
+  c record;
+  v_n bigint;
+  v_total bigint := 0;
+begin
+  if p_id is null then return 0; end if;
+  for c in select * from public.identity_columns() loop
+    execute format(
+      'select count(*) from public.%I where %I::text = $1',
+      c.table_name, c.column_name
+    ) into v_n using p_id::text;
+    v_total := v_total + coalesce(v_n, 0);
+  end loop;
   return v_total;
 end;
 $fn$;
@@ -260,19 +298,9 @@ returns table (
 )
 language plpgsql
 security definer
-set search_path = pg_catalog, public, auth
+set search_path = pg_catalog, public
 as $fn$
 declare
-  c_cols constant text[] := array[
-    'created_by', 'updated_by', 'deleted_by', 'actor_id', 'user_id',
-    'cashier_id', 'employee_id', 'staff_id', 'sold_by', 'approved_by',
-    'requested_by', 'performed_by', 'recorded_by', 'uploaded_by',
-    'invited_by', 'assigned_to', 'manager_id', 'supervisor_id', 'owner_id',
-    'closed_by', 'opened_by', 'voided_by', 'adjusted_by', 'received_by',
-    'paid_by', 'prepared_by', 'delivered_by', 'reviewed_by', 'verified_by',
-    'submitted_by', 'sent_by', 'cancelled_by', 'returned_by',
-    'reconciled_by', 'created_by_id'
-  ];
   g record;
   c record;
   n record;
@@ -321,12 +349,12 @@ begin
     )
     select email,
            array_agg(
-             id order by has_auth desc, last_sign_in_at desc nulls last,
-                          created_at asc nulls last, id
+             id order by has_auth desc, created_at asc nulls last,
+                          last_sign_in_at desc nulls last, id
            ) as ids,
            (array_agg(
-             display order by has_auth desc, last_sign_in_at desc nulls last,
-                            created_at asc nulls last, id
+             display order by has_auth desc, created_at asc nulls last,
+                            last_sign_in_at desc nulls last, id
            ))[1] as keep_name
       from people
      group by 1
@@ -342,15 +370,23 @@ begin
     foreach v_dup in array v_dups loop
       -- A sign-in-capable account can exist without a profile (created by
       -- GoTrue but never onboarded) while the duplicate profile holds the
-      -- person's details. Move that profile onto the survivor before the
-      -- field merge, otherwise deleting the duplicate would discard it.
+      -- person's details. Give the survivor a minimal profile first: data
+      -- fields only, never role/permissions/pin/active - moving the whole row
+      -- would hand one account another's privileges. If that cannot be done,
+      -- leave this duplicate alone rather than delete the only profile.
       if not p_dry_run then
         if not exists (select 1 from public.user_profiles where id = v_keep)
            and exists (select 1 from public.user_profiles where id = v_dup) then
           begin
-            update public.user_profiles set id = v_keep where id = v_dup;
+            insert into public.user_profiles (id, email, full_name, display_name, username)
+            select v_keep, p.email, p.full_name, p.display_name, p.username
+              from public.user_profiles p
+             where p.id = v_dup
+            on conflict (id) do nothing;
           exception when others then
-            v_notes := v_notes || format(' profile move: %s;', sqlerrm);
+            v_notes := v_notes || format(
+              ' profile for %s not created (%s); identity kept;', v_keep, sqlerrm);
+            continue;
           end;
         end if;
       end if;
@@ -396,19 +432,7 @@ begin
       end if;
 
       if p_dry_run then
-        for c in
-          select col.table_name, col.column_name, col.udt_name
-            from information_schema.columns col
-            join pg_class pc on pc.relname = col.table_name
-            join pg_namespace pn
-              on pn.oid = pc.relnamespace and pn.nspname = col.table_schema
-           where col.table_schema = 'public'
-             and col.udt_name in ('uuid', 'text', 'varchar', 'bpchar')
-             and col.column_name = any (c_cols)
-             and pc.relkind in ('r', 'p')
-             and not (col.table_name = 'user_profiles' and col.column_name = 'id')
-       and col.table_name <> 'business_members'
-        loop
+        for c in select * from public.identity_columns() loop
           if c.udt_name = 'uuid' then
             execute format(
               'select count(*) from public.%I where %I = $1',
@@ -426,11 +450,17 @@ begin
         v_total := v_total
           + public.identity_repoint(v_dup, v_keep, v_keep_name);
 
-        -- The duplicate identity itself (auth row, profile, memberships,
-        -- tokens). Attribution already points at the survivor. If a table
-        -- outside the known identity columns still references it, keep going:
-        -- the merge report names the failure and the verdict below still
-        -- counts the leftover address, instead of rolling the whole run back.
+        -- Never delete an identity that still owns rows: a partial repoint
+        -- would strand history on a deleted id.
+        if public.identity_references(v_dup) > 0 then
+          v_notes := v_notes || format(
+            ' %s still referenced after repoint; identity kept;', v_dup);
+          continue;
+        end if;
+
+        -- The delete trigger must not pick its own survivor while this merge
+        -- is already moving rows.
+        perform set_config('pixo.identity_merge', 'on', true);
         begin
           if v_has_admin_delete then
             perform public.admin_delete_user(v_dup);
@@ -443,6 +473,7 @@ begin
           v_notes := v_notes || format(
             ' could not remove %s: %s;', v_dup, sqlerrm);
         end;
+        perform set_config('pixo.identity_merge', '', true);
       end if;
     end loop;
 
@@ -465,7 +496,8 @@ begin
       into v_keep
       from auth.users u
      where lower(btrim(u.email)) = lower(btrim(n.email))
-     order by u.last_sign_in_at desc nulls last, u.created_at asc nulls last
+     -- Same rule as the merge: oldest account, never the most recent one.
+     order by u.created_at asc nulls last, u.last_sign_in_at desc nulls last
      limit 1;
 
     if v_keep is null then
@@ -486,33 +518,31 @@ begin
     end if;
 
     if not p_dry_run then
-      update public.user_profiles
-         set email = lower(btrim(n.email)),
-             username = n.full_name,
-             display_name = n.full_name,
-             full_name = n.full_name
-       where id = v_keep
-         and (email is distinct from lower(btrim(n.email))
-           or username is distinct from n.full_name
-           or display_name is distinct from n.full_name
-           or full_name is distinct from n.full_name);
-      get diagnostics v_n = row_count;
+      v_n := 0;
+      begin
+        update public.user_profiles
+           set email = lower(btrim(n.email)),
+               -- Keep a real working username; only fill an empty one.
+               username = coalesce(nullif(btrim(username), ''), n.full_name),
+               display_name = n.full_name,
+               full_name = n.full_name
+         where id = v_keep
+           and (email is distinct from lower(btrim(n.email))
+             or display_name is distinct from n.full_name
+             or full_name is distinct from n.full_name
+             or username is null or btrim(username) = '');
+        get diagnostics v_n = row_count;
+      exception when unique_violation then
+        -- Another profile already holds that address: rename, never abort.
+        update public.user_profiles
+           set display_name = n.full_name, full_name = n.full_name
+         where id = v_keep;
+        raise warning 'identity_dedupe: % keeps its email (already held)', n.email;
+      end;
 
       -- Only the first run (or a real rename) touches historical snapshots.
       if v_n > 0 then
-        for c in
-          select col.table_name, col.column_name, col.udt_name
-            from information_schema.columns col
-            join pg_class pc on pc.relname = col.table_name
-            join pg_namespace pn
-              on pn.oid = pc.relnamespace and pn.nspname = col.table_schema
-           where col.table_schema = 'public'
-             and col.udt_name in ('uuid', 'text', 'varchar', 'bpchar')
-             and col.column_name = any (c_cols)
-             and pc.relkind in ('r', 'p')
-             and not (col.table_name = 'user_profiles' and col.column_name = 'id')
-       and col.table_name <> 'business_members'
-        loop
+        for c in select * from public.identity_columns() loop
           declare
             v_name_col text;
           begin
@@ -567,15 +597,21 @@ create or replace function public.repoint_profile_attribution()
 returns trigger
 language plpgsql
 security definer
-set search_path = pg_catalog, public, auth
+set search_path = pg_catalog, public
 as $fn$
 declare
   v_email text;
   v_keep uuid;
 begin
+  -- identity_dedupe already moved the rows and knows the survivor.
+  if current_setting('pixo.identity_merge', true) = 'on' then
+    return old;
+  end if;
+
+  -- The auth row is authoritative; the profile email is user-editable.
   v_email := lower(btrim(coalesce(
-    old.email,
     (select u.email from auth.users u where u.id = old.id),
+    old.email,
     ''
   )));
 
@@ -585,8 +621,9 @@ begin
       from auth.users u
      where lower(btrim(u.email)) = v_email
        and u.id <> old.id
-     order by u.last_sign_in_at desc nulls last,
-              u.created_at asc nulls last
+     -- Oldest account first: recency is what an attacker can manufacture.
+     order by u.created_at asc nulls last,
+              u.last_sign_in_at desc nulls last
      limit 1;
   end if;
 
@@ -613,6 +650,12 @@ revoke all on function public.repoint_profile_attribution() from anon, authentic
 revoke all on function public.identity_dedupe(boolean, jsonb) from public;
 revoke all on function public.identity_dedupe(boolean, jsonb) from anon, authenticated;
 grant execute on function public.identity_dedupe(boolean, jsonb) to service_role;
+
+revoke all on function public.identity_columns() from public, anon, authenticated;
+grant execute on function public.identity_columns() to service_role;
+
+revoke all on function public.identity_references(uuid) from public, anon, authenticated;
+grant execute on function public.identity_references(uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 4. Merge now, then normalise what is left.
@@ -687,10 +730,40 @@ exception when others then
   raise warning 'auth.users unique email index not created: %', sqlerrm;
 end $$;
 
+do $$
+begin
+  if to_regclass('auth.identities') is null then
+    return;
+  end if;
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'auth' and table_name = 'identities'
+       and column_name = 'identity_data'
+  ) then
+    return;
+  end if;
+  -- GoTrue keeps its own copy of the address: normalise it together with
+  -- auth.users, or sign-in and the profile disagree.
+  update auth.identities i
+     set provider_id = lower(btrim(u.email)),
+         identity_data = jsonb_set(
+           i.identity_data, '{email}', to_jsonb(lower(btrim(u.email))))
+    from auth.users u
+   where i.user_id = u.id
+     and i.provider = 'email'
+     and u.email is not null
+     and u.email = lower(btrim(u.email))
+     and (i.provider_id is distinct from lower(btrim(u.email))
+       or i.identity_data->>'email' is distinct from lower(btrim(u.email)));
+exception when others then
+  raise warning 'auth.identities email not normalised: %', sqlerrm;
+end $$;
+
 notify pgrst, 'reload schema';
 
 -- ---------------------------------------------------------------------------
--- 6. Verdict: the editor prints this row. `duplicate_emails` must be 0.
+-- 6. Verdict: the editor prints this row. `duplicate_emails` must be 0 and
+--    both indexes must exist, otherwise `ok` is false.
 -- ---------------------------------------------------------------------------
 with people as (
   select lower(btrim(u.email)) as email, u.id
@@ -709,4 +782,7 @@ select
   (select count(*) from dupes) as duplicate_emails,
   (select count(*) from public.user_profiles) as profiles,
   (select count(*) from auth.users) as auth_users,
-  (select count(*) from dupes) = 0 as ok;
+  to_regclass('public.user_profiles_email_normalized_key') is not null as profile_email_index,
+  to_regclass('auth.auth_users_email_normalized_key') is not null as auth_email_index,
+  (select count(*) from dupes) = 0
+    and to_regclass('public.user_profiles_email_normalized_key') is not null as ok;

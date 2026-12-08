@@ -6,6 +6,8 @@ import ItemModal from "./ItemModal";
 const mocks = vi.hoisted(() => ({
   refetchSuppliers: vi.fn(),
   suppliers: [{ id: "sup1", name: "Acme Ltd", phone: null, email: null }],
+  uoms: [] as { code: string; name: string; isActive: boolean; discrete: boolean }[],
+  conversions: [] as { fromUnit: string; toUnit: string; factor: number }[],
 }));
 
 vi.mock("@/hooks/useItems", () => ({
@@ -16,9 +18,9 @@ vi.mock("@/hooks/useShopSettings", () => ({
   useShopSettings: () => ({ data: { currency: "UGX", categories: ["General"] } }),
 }));
 vi.mock("@/hooks/useUnitConversions", () => ({
-  useUnitConversions: () => ({ data: [] }),
+  useUnitConversions: () => ({ data: mocks.conversions }),
 }));
-vi.mock("@/hooks/useUoms", () => ({ useUoms: () => ({ data: [] }) }));
+vi.mock("@/hooks/useUoms", () => ({ useUoms: () => ({ data: mocks.uoms }) }));
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ profile: { id: "u1", name: "Tester" } }),
 }));
@@ -30,7 +32,11 @@ vi.mock("@/hooks/useSuppliers", () => ({
   useUpsertSupplier: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mocks.uoms = [];
+  mocks.conversions = [];
+});
 
 describe("ItemModal channels and supplier", () => {
   it("hides Sale Price as soon as Point of Sale is unchecked", () => {
@@ -51,5 +57,21 @@ describe("ItemModal channels and supplier", () => {
     fireEvent.click(screen.getByRole("button", { name: /new$/i }));
     expect(screen.getByText("Add a supplier")).toBeTruthy();
     expect(mocks.refetchSuppliers).toHaveBeenCalled();
+  });
+
+  it("offers the complete UOM register in Purchase UOM", () => {
+    mocks.uoms = [
+      { code: "box", name: "Box", isActive: true, discrete: true },
+      { code: "piece", name: "Piece", isActive: true, discrete: true },
+      // Deactivated units are still part of the complete register.
+      { code: "ream", name: "Ream", isActive: false, discrete: true },
+      { code: "sheet", name: "Sheet", isActive: true, discrete: true },
+    ];
+    render(<ItemModal item={null} onClose={() => undefined} />);
+
+    fireEvent.focus(screen.getByLabelText(/purchase uom/i));
+    for (const code of ["box", "piece", "ream", "sheet"]) {
+      expect(screen.getByRole("option", { name: code })).toBeTruthy();
+    }
   });
 });

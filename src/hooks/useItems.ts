@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapItem } from "@/lib/mappers";
+import { toErrorMessage } from "@/lib/utils";
 import type { Item } from "@/types";
 import { seedItems, seedCustomers } from "@/lib/seedData";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
@@ -95,7 +96,7 @@ export function useUpsertItem() {
           .eq("id", item.id)
           .select()
           .single();
-        if (error) throw error;
+        if (error) throw new Error(`Item could not be updated: ${toErrorMessage(error, "unknown database error")}`);
         if (Number.isFinite(desiredStock) && Math.abs(desiredStock - currentStock) > 1e-9) {
           const { executeStockWrite } = await import("@/lib/stockWrite");
           await executeStockWrite({
@@ -116,7 +117,7 @@ export function useUpsertItem() {
         .insert({ ...catalogPayload, stock: 0 })
         .select()
         .single();
-      if (error) throw error;
+      if (error) throw new Error(`Item could not be saved: ${toErrorMessage(error, "unknown database error")}`);
       // Record the initial quantity as an opening movement so the ledger
       // starts from the same balance the item was created with.
       if (initial !== 0) {
@@ -127,7 +128,20 @@ export function useUpsertItem() {
           p_adjustment_type: "opening",
           p_operation_id: `item:${data.id}`,
         });
-        if (openingError) throw openingError;
+        if (openingError) {
+          // The item exists but its opening stock does not. Roll it back so a
+          // reported failure really saved nothing - otherwise the user retries
+          // and ends up with a duplicate item.
+          const { error: rollbackError } = await supabase
+            .from("items")
+            .delete()
+            .eq("id", data.id);
+          throw new Error(
+            rollbackError
+              ? `Opening stock failed (${toErrorMessage(openingError, "unknown database error")}) and the item could not be rolled back. Check Inventory for "${item.name}".`
+              : `Item was not saved: opening stock failed (${toErrorMessage(openingError, "unknown database error")}).`
+          );
+        }
       }
       return mapItem(data);
     },

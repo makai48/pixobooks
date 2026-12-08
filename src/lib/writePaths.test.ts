@@ -200,4 +200,30 @@ describe("buildItemRow", () => {
     expect(row.base_unit).toBe("pc");
     expect(row.item_type).toBe("product");
   });
+
+  it("only emits database column names", () => {
+    const row = buildItemRow({
+      sku: "A",
+      name: "A",
+      preferredSupplierId: "s1",
+      lowStockThreshold: 3,
+    });
+    for (const key of Object.keys(row)) {
+      expect(key).toMatch(/^[a-z][a-z0-9_]*$/);
+    }
+  });
+
+  it("keeps optional fields null and stamps a real updated_at", () => {
+    const row = buildItemRow({ sku: "B", name: "Soap", priceUom: "pcs" });
+    expect(row.barcode).toBeNull();
+    expect(row.image_url).toBeNull();
+    expect(row.price_uom).toBe("pcs");
+    expect(Number.isNaN(Date.parse(String(row.updated_at)))).toBe(false);
+  });
+
+  it("derives material flags from the item type", () => {
+    const row = buildItemRow({ sku: "M", name: "Ink", itemType: "material" });
+    expect(row.is_material).toBe(true);
+    expect(row.item_type).toBe("material");
+  });
 });

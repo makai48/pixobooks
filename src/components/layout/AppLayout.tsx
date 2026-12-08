@@ -25,6 +25,8 @@ import { useUnitConversions } from "@/hooks/useUnitConversions";
 import { useBranches } from "@/hooks/useBranches";
 
 const COLLAPSE_KEY = "pixobooks:sidebar_collapsed";
+/** Stable empty register: a fresh [] each render would force a rebuild. */
+const NO_PEOPLE: readonly never[] = [];
 
 /**
  * Warm the cache for the POS / inventory catalog as soon as the active
@@ -96,7 +98,7 @@ export default function AppLayout() {
   // so "Sheillah K", "Sheillah Kukundakwe" and her email are one person with one
   // current label. Set here, once, for every route.
   const { data: personRegister } = useEmployees();
-  setActivePersonDirectory(personRegister ?? []);
+  setActivePersonDirectory(personRegister ?? NO_PEOPLE);
 
   useEffect(() => {
     if (businesses.length === 0) return;

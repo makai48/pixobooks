@@ -13,7 +13,8 @@ import {
   relatedUoms,
   validateProductUomConfig,
 } from "@/lib/uom";
-import { cn, formatCurrency, uid } from "@/lib/utils";
+import { recognisedSaleCost } from "@/lib/itemPricing";
+import { cn, formatCurrency, toErrorMessage, uid } from "@/lib/utils";
 import { currencyByCode } from "@/lib/referenceData";
 import { itemHint } from "@/lib/businessClues";
 import { processImageFile } from "@/lib/imageUpload";
@@ -275,7 +276,9 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
   const update = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
 
   const allUnits = useMemo(() => {
-    const master = uoms.filter((u) => u.isActive).map((u) => u.code);
+    // The complete register - every UOM the shop has defined (inactive ones
+    // included) - plus anything already referenced by a row or an item.
+    const master = uoms.map((u) => u.code);
     const fromConversions = conversions.flatMap((c) => [c.fromUnit, c.toUnit]);
     const merged = Array.from(
       new Set(
@@ -312,13 +315,28 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
 
   const saleUnitOptions = useMemo(() => {
     const set = new Set<string>();
-    if (isGoods && form.purchaseUnit) set.add(form.purchaseUnit);
-    validSaleUnits.forEach((u) => set.add(u));
-    if (form.saleUnit) set.add(form.saleUnit);
+    if (!isGoods || !form.purchaseUnit) {
+      // Nothing to constrain against yet: offer the whole register.
+      allUnits.forEach((u) => set.add(u));
+    } else {
+      // Only units with a conversion relationship to the chosen Purchase UOM
+      // (relatedUoms includes the unit itself).
+      validSaleUnits.forEach((u) => set.add(u));
+      // Never hide a stored value: flag it so the user can fix it, instead of
+      // the select showing a unit that is not in its list.
+      if (form.saleUnit) set.add(form.saleUnit);
+    }
+    const related = new Set(validSaleUnits.map((u) => u.toLowerCase()));
     return Array.from(set)
       .sort((a, b) => a.localeCompare(b))
-      .map((u) => ({ value: u, label: u }));
-  }, [isGoods, form.purchaseUnit, form.saleUnit, validSaleUnits]);
+      .map((u) => ({
+        value: u,
+        label:
+          isGoods && form.purchaseUnit && !related.has(u.toLowerCase())
+            ? `${u} · no conversion`
+            : u,
+      }));
+  }, [isGoods, form.purchaseUnit, form.saleUnit, validSaleUnits, allUnits]);
 
   const categoryOptions = useMemo(() => {
     const set = new Set<string>(
@@ -391,6 +409,30 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
       derived: derived.ok ? derived.value : null,
     };
   }, [purchasePriceNum, form.purchaseUnit, form.saleUnit, conversions, uoms]);
+
+  /** Cost per sale unit derived from the purchase price, or null when the two units are not convertible. */
+  const derivedCost = (
+    purchaseUnit: string,
+    saleUnit: string,
+    purchasePrice: number
+  ): number | null =>
+    recognisedSaleCost(purchaseUnit, saleUnit, purchasePrice, conversions, uoms);
+
+  /**
+   * Auto-recognise the direct cost after a UOM or purchase-price change.
+   * The cost field stays an ordinary editable input - a manual value is only
+   * replaced when one of the inputs it is derived from changes.
+   */
+  const withRecognisedCost = (
+    patch: Partial<FormState>,
+    purchaseUnit: string,
+    saleUnit: string,
+    purchasePrice: number
+  ): Partial<FormState> => {
+    if (isKit || isService) return patch;
+    const derived = derivedCost(purchaseUnit, saleUnit, purchasePrice);
+    return derived == null ? patch : { ...patch, cost: String(derived) };
+  };
 
   useEffect(() => {
     if (!isKit) return;
@@ -506,7 +548,9 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
 
   const applyDerivedCost = () => {
     if (clue.derived == null) return;
-    const value = Math.round(clue.derived);
+    // Same rounding as the automatic recognition, so the button and the
+    // auto-fill never disagree.
+    const value = Math.round(clue.derived * 100) / 100;
     update({ cost: String(value) });
     pulse(costRef.current);
     const box = clueBoxRef.current;
@@ -525,7 +569,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
       update({ imageUrl: url });
       showToast("Image uploaded successfully");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Upload failed", "error");
+      showToast(toErrorMessage(err, "Upload failed"), "error");
     } finally {
       setUploading(false);
     }
@@ -634,7 +678,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
         onClose();
         return;
       }
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      toast.error(toErrorMessage(err, "Save failed"));
     }
   };
 
@@ -786,10 +830,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
         });
         toast.success(`Original renamed to "${orig.name} ${os}"`);
       } catch (err) {
-        toast.error(
-          "Failed to rename original: " +
-            (err instanceof Error ? err.message : "unknown error")
-        );
+        toast.error("Failed to rename original: " + toErrorMessage(err, "unknown error"));
         return;
       }
     }
@@ -1147,7 +1188,26 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                         </label>
                         <SearchableSelect
                           id="purchaseUom"
-                          onChange={(v) => update({ purchaseUnit: v, saleUnit: v })}
+                          onChange={(v) => {
+                            // Keep the sale unit only when it converts to the
+                            // new purchase unit; otherwise start from it.
+                            const related = new Set(
+                              relatedUoms(v, conversions, [], uoms).map((u) =>
+                                u.toLowerCase()
+                              )
+                            );
+                            const nextSale = related.has(form.saleUnit.toLowerCase())
+                              ? form.saleUnit
+                              : v;
+                            update(
+                              withRecognisedCost(
+                                { purchaseUnit: v, saleUnit: nextSale },
+                                v,
+                                nextSale,
+                                purchasePriceNum
+                              )
+                            );
+                          }}
                           options={unitOptions}
                           placeholder="Search or choose..."
                           value={form.purchaseUnit}
@@ -1163,7 +1223,16 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                             className="input-control num"
                             id="purchasePrice"
                             min={0}
-                            onChange={(v) => update({ purchasePrice: String(v) })}
+                            onChange={(v) =>
+                              update(
+                                withRecognisedCost(
+                                  { purchasePrice: String(v) },
+                                  form.purchaseUnit,
+                                  form.saleUnit,
+                                  Number(v) || 0
+                                )
+                              )
+                            }
                             placeholder="0.00"
                             required
                             step={100}
@@ -1187,7 +1256,16 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                       </label>
                       <SearchableSelect
                         id="saleUom"
-                        onChange={(v) => update({ saleUnit: v })}
+                        onChange={(v) =>
+                          update(
+                            withRecognisedCost(
+                              { saleUnit: v },
+                              form.purchaseUnit,
+                              v,
+                              purchasePriceNum
+                            )
+                          )
+                        }
                         options={saleUnitOptions}
                         placeholder="Search or choose..."
                         value={form.saleUnit}

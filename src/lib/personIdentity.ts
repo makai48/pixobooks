@@ -61,6 +61,8 @@ type Entry = {
   label: string;
   /** Token lists of every registered spelling (display, full, username). */
   tokenLists: string[][];
+  /** Only display/full names - the prefix scan uses these, not usernames. */
+  nameTokenLists: string[][];
 };
 
 /** Trim, collapse whitespace and drop zero-width characters. Never returns null. */
@@ -74,8 +76,10 @@ export function personText(value: string | null | undefined): string {
 
 /** Lowercase and remove accents: "José" and "Jose" are one person. */
 function fold(value: string): string {
-  return value
-    .toLowerCase()
+  const lower = value.toLowerCase();
+  // Fast path: ASCII has nothing to decompose - the common case by far.
+  if (!/[\u0080-\uFFFF]/.test(lower)) return lower;
+  return lower
     .normalize("NFD")
     .replace(/\p{M}+/gu, "")
     .normalize("NFC");
@@ -143,6 +147,8 @@ export function buildPersonDirectory(
   const byLocalPart = new Map<string, string>();
   /** First token -> every person whose registered name starts with it. */
   const byFirstToken = new Map<string, Set<string>>();
+  /** First token of a display/full name only - the prefix scan's index. */
+  const byFirstName = new Map<string, Set<string>>();
   /** Sorted tokens -> id, for names written in another order. */
   const bySortedTokens = new Map<string, string>();
   /** First spelling seen for an unregistered name, kept for display. */
@@ -172,6 +178,7 @@ export function buildPersonDirectory(
           personText(person.email) ||
           "Unknown",
         tokenLists: [],
+        nameTokenLists: [],
       };
       byId.set(id, entry);
     }
@@ -187,10 +194,19 @@ export function buildPersonDirectory(
       }
       if (!tokens.length) continue;
       entry.tokenLists.push(tokens);
+      if (raw === person.name || raw === person.fullName) {
+        entry.nameTokenLists.push(tokens);
+      }
       claim(alias, tokens.join(" "), id);
       claim(bySortedTokens, [...tokens].sort().join(" "), id);
       if (!byFirstToken.has(tokens[0])) byFirstToken.set(tokens[0], new Set());
       byFirstToken.get(tokens[0])!.add(id);
+    }
+
+    for (const list of entry.nameTokenLists) {
+      const head = list[0];
+      if (!byFirstName.has(head)) byFirstName.set(head, new Set());
+      byFirstName.get(head)!.add(id);
     }
 
     const email = emailOf(person.email);
@@ -201,28 +217,17 @@ export function buildPersonDirectory(
     }
   }
 
-  const resolveId = (raw: string | null | undefined): string | null => {
-    const text = personText(raw);
-    if (!text) return null;
-
-    const email = emailOf(text);
-    if (email) {
-      const exact = alias.get(email);
-      if (exact) return exact === AMBIGUOUS ? null : exact;
-      const local = byLocalPart.get(localKey(email));
-      return local && local !== AMBIGUOUS ? local : null;
-    }
-
-    const tokens = personTokens(text);
+  const resolveTokens = (tokens: string[]): string | null => {
     if (!tokens.length) return null;
 
-    const joined = tokens.join(" ");
-    const exact = alias.get(joined);
+    const exact = alias.get(tokens.join(" "));
     if (exact) return exact === AMBIGUOUS ? null : exact;
 
     // Candidates that share the first token, plus (for a 3+ letter first
     // token) anyone whose first name starts with it - "Shei" can reach
-    // "Sheillah", and "Sam" sees both "Sam" and "Samuel".
+    // "Sheillah", and "Sam" sees both "Sam" and "Samuel". The scan walks the
+    // name-only index (not usernames) and stops as soon as it is ambiguous:
+    // more candidates can never resolve it.
     const candidates = new Set<string>();
     const consider = (id: string) => {
       const entry = byId.get(id);
@@ -238,7 +243,8 @@ export function buildPersonDirectory(
     };
     for (const id of byFirstToken.get(tokens[0]) ?? []) consider(id);
     if (tokens[0].length >= 3) {
-      for (const [head, ids] of byFirstToken) {
+      for (const [head, ids] of byFirstName) {
+        if (candidates.size > 1) break;
         if (head !== tokens[0] && head.startsWith(tokens[0])) {
           for (const id of ids) consider(id);
         }
@@ -263,14 +269,30 @@ export function buildPersonDirectory(
     return null;
   };
 
+  const resolveId = (raw: string | null | undefined): string | null => {
+    const text = personText(raw);
+    if (!text) return null;
+
+    const email = emailOf(text);
+    if (email) {
+      const exact = alias.get(email);
+      if (exact) return exact === AMBIGUOUS ? null : exact;
+      const local = byLocalPart.get(localKey(email));
+      return local && local !== AMBIGUOUS ? local : null;
+    }
+    return resolveTokens(personTokens(text));
+  };
+
   const key = (raw: string | null | undefined, id?: string | null): string => {
     if (id && byId.has(id)) return `id:${id}`;
-    const resolved = resolveId(raw);
+    // Tokenise once: the resolver and the fallback key share it.
+    const text = personText(raw);
+    const tokens = personTokens(text);
+    if (!tokens.length && !emailOf(text)) return `name:${text.toLowerCase() || "unknown"}`;
+    const resolved = emailOf(text) ? resolveId(text) : resolveTokens(tokens);
     if (resolved) return `id:${resolved}`;
     // Same tokens, same key - so punctuation and spacing variants of an
     // unregistered name group together too.
-    const tokens = personTokens(raw);
-    const text = personText(raw);
     // Text with no letters/digits (an emoji name) still needs a distinct key.
     const normalised = tokens.join(" ") || text.toLowerCase() || "unknown";
     if (text && !fallbackLabel.has(normalised)) {

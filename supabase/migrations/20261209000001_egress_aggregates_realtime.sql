@@ -28,6 +28,17 @@ begin
     if to_regclass('public.' || t) is null then
       continue;
     end if;
+    -- Realtime broadcasts rows to subscribers; without RLS that is every
+    -- tenant's data. Never publish a table that does not enforce it.
+    if not exists (
+      select 1
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relname = t and c.relrowsecurity
+    ) then
+      raise notice 'realtime skipped for public.% (RLS disabled)', t;
+      continue;
+    end if;
     if exists (
       select 1 from pg_publication_tables
        where pubname = 'supabase_realtime'
@@ -136,6 +147,10 @@ begin
       v_view || '_day_idx', v_view);
     raise notice 'created public.%', v_view;
   end if;
+
+  -- Revoke immediately, not only in the next block: if the script stops
+  -- between them, the cross-tenant aggregate must never stay readable.
+  execute format('revoke all on public.%I from public, anon, authenticated', v_view);
 end $$;
 
 do $$
@@ -212,11 +227,15 @@ begin
         as $body$
           select d.branch_id, d.day, d.cashier_id, d.sales_count, d.revenue, d.profit
             from public.%I d
-           where d.day between p_from and p_to
-             and d.business_id in (
-               select bm.business_id
-                 from public.business_members bm
-                where bm.user_id = auth.uid()
+           -- Bounded: one year at most, whatever the caller sends.
+           where d.day between greatest(p_from, p_to - 366) and p_to
+             and public.is_member(d.business_id)
+             -- Same visibility as the sales RLS policy: privileged roles see
+             -- every branch, staff only their own (and unassigned rows).
+             and (
+               public.is_privileged(d.business_id)
+               or d.branch_id = '00000000-0000-0000-0000-000000000000'::uuid
+               or d.branch_id = public.member_branch(d.business_id)
              )
            order by d.day desc, d.cashier_id
         $body$
