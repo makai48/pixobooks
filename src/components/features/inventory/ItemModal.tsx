@@ -42,6 +42,8 @@ type FormState = {
   sku: string;
   barcode: string;
   stock: string;
+  /** One unit for stock and the alert threshold (stored in the base unit). */
+  qtyUom: string;
   preferredSupplierId: string;
   preferredSupplierName: string;
   lowStockThreshold: string;
@@ -149,6 +151,7 @@ function makeForm(
       sku: "",
       barcode: "",
       stock: "0",
+      qtyUom: "pc",
       preferredSupplierId: "",
       preferredSupplierName: "",
       lowStockThreshold: "10",
@@ -179,6 +182,10 @@ function makeForm(
     sku: source.sku,
     barcode: source.barcode || "",
     stock: String(source.stock),
+    // The selling unit is what the shop counts in (and what the inventory list
+    // shows). It is persisted, so reopening the item shows the same unit -
+    // the stock and threshold figures are converted from the stored base qty.
+    qtyUom: saleUnit,
     preferredSupplierId: source.preferredSupplierId || "",
     preferredSupplierName: source.preferredSupplierName || "",
     lowStockThreshold: String(source.lowStockThreshold ?? 10),
@@ -419,6 +426,31 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
     recognisedSaleCost(purchaseUnit, saleUnit, purchasePrice, conversions, uoms);
 
   /**
+   * Re-express stock and the alert threshold when their shared unit changes,
+   * so both numbers keep their meaning (40 pieces -> 2 packs).
+   */
+  const changeQtyUom = (next: string) => {
+    const from = form.qtyUom;
+    if (!next || next === from) return;
+    const convert = (raw: string): string => {
+      const conv = convertQuantity(
+        Number(raw) || 0,
+        from,
+        next,
+        conversions,
+        [],
+        uoms
+      );
+      return conv ? trimNum(conv.value) : raw;
+    };
+    update({
+      qtyUom: next,
+      stock: convert(form.stock),
+      lowStockThreshold: convert(form.lowStockThreshold),
+    });
+  };
+
+  /**
    * Auto-recognise the direct cost after a UOM or purchase-price change.
    * The cost field stays an ordinary editable input - a manual value is only
    * replaced when one of the inputs it is derived from changes.
@@ -430,6 +462,9 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
     purchasePrice: number
   ): Partial<FormState> => {
     if (isKit || isService) return patch;
+    // An empty purchase price is not a zero cost: never overwrite a manual
+    // cost with 0 just because the price field is still blank.
+    if (!(purchasePrice > 0)) return patch;
     const derived = derivedCost(purchaseUnit, saleUnit, purchasePrice);
     return derived == null ? patch : { ...patch, cost: String(derived) };
   };
@@ -613,6 +648,33 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
       showToast(`Cost: ${costConv.reason}`, "error");
       return;
     }
+    // Stock and the alert threshold are stored in the base unit, whatever
+    // unit they were typed in.
+    const stockUom = form.qtyUom || baseUnit;
+    const stockQty = category === "service" ? 0 : Number(form.stock) || 0;
+    const stockConv =
+      category === "service"
+        ? { value: 0 }
+        : convertQuantity(stockQty, stockUom, baseUnit, conversions, [], uoms);
+    if (!stockConv) {
+      showToast(`Stock: no conversion from ${stockUom} to ${baseUnit}`, "error");
+      return;
+    }
+    const lowConv = convertQuantity(
+      Number(form.lowStockThreshold) || 0,
+      stockUom,
+      baseUnit,
+      conversions,
+      [],
+      uoms
+    );
+    if (!lowConv) {
+      showToast(
+        `Low-stock threshold: no conversion from ${stockUom} to ${baseUnit}`,
+        "error"
+      );
+      return;
+    }
     const allowDecimal = source
       ? !!source.allowDecimalQty
       : (() => {
@@ -637,7 +699,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
         priceUom: saleUnit,
         cost: costConv.value,
         costUom: baseUnit,
-        stock: category === "service" ? 0 : Number(form.stock) || 0,
+        stock: stockConv.value,
         baseUnit,
         units: [{ code: baseUnit, label: baseUnit, ratio: 1 }],
         bom:
@@ -660,7 +722,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
         imageUrl: form.imageUrl.trim() || null,
         suppliers: source?.suppliers || [],
         emoji: source?.emoji || null,
-        lowStockThreshold: Number(form.lowStockThreshold) || 0,
+        lowStockThreshold: lowConv.value,
         allowDecimalQty: allowDecimal,
         purchaseUnit,
         saleUnit,
@@ -1084,19 +1146,32 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                   <label className="label" htmlFor="stockOnHand">
                     Initial Stock on Hand
                   </label>
-                  <input
-                    className="input-control num"
-                    id="stockOnHand"
-                    min={0}
-                    onChange={(e) => {
-                      update({ stock: e.target.value });
-                      pulse(stockRef.current);
-                    }}
-                    ref={stockRef}
-                    step={1}
-                    type="number"
-                    value={form.stock}
-                  />
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input
+                      className="input-control num"
+                      id="stockOnHand"
+                      min={0}
+                      onChange={(e) => {
+                        update({ stock: e.target.value });
+                        pulse(stockRef.current);
+                      }}
+                      ref={stockRef}
+                      step={1}
+                      style={{ flex: 1, minWidth: 0 }}
+                      type="number"
+                      value={form.stock}
+                    />
+                    <div style={{ width: 118, flex: "none" }}>
+                      <SearchableSelect
+                        ariaLabel="Stock on hand unit"
+                        id="stockOnHandUom"
+                        onChange={(v) => changeQtyUom(v)}
+                        options={unitOptions}
+                        placeholder="Unit"
+                        value={form.qtyUom}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
@@ -1153,14 +1228,29 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                     <label className="label" htmlFor="lowStockAlert">
                       Low-Stock Alert Threshold
                     </label>
-                    <input
-                      className="input-control num"
-                      id="lowStockAlert"
-                      min={0}
-                      onChange={(e) => update({ lowStockThreshold: e.target.value })}
-                      type="number"
-                      value={form.lowStockThreshold}
-                    />
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        className="input-control num"
+                        id="lowStockAlert"
+                        min={0}
+                        onChange={(e) => update({ lowStockThreshold: e.target.value })}
+                        style={{ flex: 1, minWidth: 0 }}
+                        type="number"
+                        value={form.lowStockThreshold}
+                      />
+                      <div
+                        style={{
+                          width: 118,
+                          flex: "none",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                        title="Locked to the stock unit"
+                      >
+                        <span className="chip bg-ink/5 border">{form.qtyUom}</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -1256,16 +1346,38 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                       </label>
                       <SearchableSelect
                         id="saleUom"
-                        onChange={(v) =>
+                        onChange={(v) => {
+                          // For a new item the base unit IS the sale unit, so
+                          // the stock/threshold unit follows it - and both
+                          // numbers are re-expressed so they keep meaning.
+                          const prevSale = form.saleUnit;
+                          const followQty = form.qtyUom === prevSale;
+                          const patches: Partial<FormState> = {};
+                          if (followQty) {
+                            const convert = (raw: string) => {
+                              const conv = convertQuantity(
+                                Number(raw) || 0,
+                                prevSale,
+                                v,
+                                conversions,
+                                [],
+                                uoms
+                              );
+                              return conv ? trimNum(conv.value) : raw;
+                            };
+                            patches.qtyUom = v;
+                            patches.stock = convert(form.stock);
+                            patches.lowStockThreshold = convert(form.lowStockThreshold);
+                          }
                           update(
                             withRecognisedCost(
-                              { saleUnit: v },
+                              { saleUnit: v, ...patches },
                               form.purchaseUnit,
                               v,
                               purchasePriceNum
                             )
-                          )
-                        }
+                          );
+                        }}
                         options={saleUnitOptions}
                         placeholder="Search or choose..."
                         value={form.saleUnit}

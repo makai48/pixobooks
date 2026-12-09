@@ -28,12 +28,13 @@ import {
 } from "@/hooks/useUnitConversions";
 import {
   describeRelationship,
+  replacementUomCandidates,
   validateCompatibility,
   validateConversionProposal,
 } from "@/lib/uom";
 import { findUomDependencies, type UomDependencyCounts } from "@/lib/uomDependencies";
 import { UNIT_CATEGORIES, type UnitConversion, type Uom, type UomCategory } from "@/types";
-import { cn } from "@/lib/utils";
+import { cn, toErrorMessage } from "@/lib/utils";
 import "./uom-manager.css";
 
 type UnitFilter = "all" | "active" | "inactive";
@@ -852,10 +853,6 @@ function ConversionEditor({
       setFailed("Factor must be greater than 0.");
       return;
     }
-    if (compatibility && !compatibility.compatible) {
-      setFailed(compatibility.reason || "These units belong to different families.");
-      return;
-    }
     if (proposalCheck && !proposalCheck.ok) {
       setFailed(proposalCheck.reason);
       return;
@@ -877,7 +874,7 @@ function ConversionEditor({
     }
   };
 
-  const blocked = !fromUnit || !toUnit || fromUnit === toUnit || !validFactor || Boolean(compatibility && !compatibility.compatible) || Boolean(proposalCheck && !proposalCheck.ok);
+  const blocked = !fromUnit || !toUnit || fromUnit === toUnit || !validFactor || Boolean(proposalCheck && !proposalCheck.ok);
 
   return (
     <UomDialog
@@ -1025,10 +1022,12 @@ function DeleteUnitDialog({
 }) {
   const deleteUom = useDeleteUom();
   const upsertUom = useUpsertUom();
+  const { profile } = useAuth();
   const [deps, setDeps] = useState<UomDependencyCounts | null>(null);
   const [depError, setDepError] = useState<string | null>(null);
   const [depReload, setDepReload] = useState(0);
   const [replacement, setReplacement] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [creatingReplacement, setCreatingReplacement] = useState(false);
   const [newCode, setNewCode] = useState("");
@@ -1052,15 +1051,23 @@ function DeleteUnitDialog({
   }, [uom.id, depReload]);
 
   const total = deps
-    ? deps.items + deps.conversions + deps.purchaseLines + deps.salesLines + deps.adjustments
+    ? deps.items + deps.conversions + deps.categories + deps.purchaseLines + deps.salesLines + deps.adjustments
     : 0;
   const hasHistory = Boolean(deps && (deps.purchaseLines > 0 || deps.salesLines > 0));
-  const replacementOptions = uoms.filter(
-    (candidate) =>
-      candidate.id !== uom.id &&
-      candidate.isActive &&
-      (candidate.categoryId ?? null) === (uom.categoryId ?? null)
+  const replacementOptions = useMemo(
+    // Every active unit is a valid transfer target - restricting the list to
+    // the same family left it empty for units alone in their family, which
+    // made the delete impossible. Same-family units stay first.
+    () => replacementUomCandidates(uoms, uom),
+    [uoms, uom]
   );
+
+  const selectedReplacement = replacementOptions.find(
+    (candidate) => candidate.code === replacement
+  );
+  const crossesFamily =
+    !!selectedReplacement &&
+    (selectedReplacement.categoryId ?? null) !== (uom.categoryId ?? null);
 
   const createReplacement = async () => {
     const code = newCode.trim().toLowerCase();
@@ -1101,9 +1108,26 @@ function DeleteUnitDialog({
       setFailed("Choose a replacement unit first.");
       return;
     }
+    if (hasHistory && !confirmed) {
+      setFailed("Confirm the history transfer first.");
+      return;
+    }
     try {
-      await deleteUom.mutateAsync({ id: uom.id, replacementCode: total > 0 ? replacement : undefined });
-      toast.success(replacement ? `Unit deleted — references moved to ${replacement}` : "Unit deleted");
+      const result = await deleteUom.mutateAsync({
+        id: uom.id,
+        replacementCode: total > 0 ? replacement : undefined,
+        actor: profile
+          ? { id: profile.id, name: profile.name, role: profile.role }
+          : null,
+      });
+      const moved = result?.moved ?? 0;
+      toast.success(
+        moved > 0
+          ? `Unit deleted - ${moved} historical line${moved === 1 ? "" : "s"} moved to ${replacement}`
+          : replacement
+            ? `Unit deleted - references moved to ${replacement}`
+            : "Unit deleted"
+      );
       onDeleted();
     } catch (error) {
       setFailed(toMessage(error, "Could not delete this unit."));
@@ -1143,17 +1167,27 @@ function DeleteUnitDialog({
           <button type="button" className="uom-btn uom-btn-outline" onClick={onClose}>
             Cancel
           </button>
-          {hasHistory ? (
-            uom.isActive ? (
+          {hasHistory &&
+            (uom.isActive ? (
               <button type="button" className="uom-btn uom-btn-primary" onClick={deactivate} disabled={pending}>
                 {pending ? <Loader2 className="uom-icon uom-spin" /> : <Power className="uom-icon" />}
                 Deactivate unit
               </button>
             ) : (
-              <button type="button" className="uom-btn uom-btn-primary" onClick={onClose}>
+              <button type="button" className="uom-btn uom-btn-outline" onClick={onClose}>
                 Keep inactive
               </button>
-            )
+            ))}
+          {hasHistory ? (
+            <button
+              type="button"
+              className="uom-btn uom-btn-danger"
+              onClick={remove}
+              disabled={pending || !replacement || !confirmed}
+            >
+              {pending ? <Loader2 className="uom-icon uom-spin" /> : <ArrowLeftRight className="uom-icon" />}
+              Transfer &amp; delete
+            </button>
           ) : (
             <button
               type="button"
@@ -1195,48 +1229,61 @@ function DeleteUnitDialog({
             <div className="uom-dep-grid">
               <DependencyCard label="Inventory items" value={deps.items} />
               <DependencyCard label="Conversions" value={deps.conversions} />
+              <DependencyCard label="Unit families" value={deps.categories} />
               <DependencyCard label="PO lines" value={deps.purchaseLines} />
               <DependencyCard label="Sale lines" value={deps.salesLines} />
             </div>
 
-            {hasHistory ? (
-              <div className="uom-note uom-note-danger">
-                <CircleAlert className="uom-icon" />
-                <span>
-                  {uom.isActive
-                    ? "Historical transactions reference this unit. History is immutable, so the unit can only be deactivated — never hard-deleted."
-                    : "Historical transactions reference this unit. It is already inactive and will remain in history."}
-                </span>
-              </div>
-            ) : total === 0 ? (
+            {total === 0 ? (
               <div className="uom-note uom-note-ok">
                 <Check className="uom-icon" />
                 <span>Nothing references this unit. It is safe to delete.</span>
               </div>
             ) : (
               <>
-                <div className="uom-note uom-note-blue">
-                  <ArrowLeftRight className="uom-icon" />
-                  <span>
-                    {deps.items > 0
-                      ? `${deps.items} inventory item${deps.items > 1 ? "s" : ""} currently use this unit. `
-                      : ""}
-                    Choose a replacement unit, or add a new one, before deleting. All master-data references will
-                    move to the replacement first.
-                  </span>
-                </div>
+                {hasHistory ? (
+                  <div className="uom-note uom-note-danger">
+                    <CircleAlert className="uom-icon" />
+                    <span>
+                      Historical transactions reference this unit (
+                      {deps.purchaseLines} PO line{deps.purchaseLines === 1 ? "" : "s"},{" "}
+                      {deps.salesLines} sale line{deps.salesLines === 1 ? "" : "s"}).
+                      Deactivate it to leave history untouched, or transfer those
+                      references to another unit and delete it.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="uom-note uom-note-blue">
+                    <ArrowLeftRight className="uom-icon" />
+                    <span>
+                      {deps.items > 0
+                        ? `${deps.items} inventory item${deps.items > 1 ? "s" : ""} currently use this unit. `
+                        : ""}
+                      Choose a replacement unit, or add a new one, before deleting. All master-data references will
+                      move to the replacement first.
+                    </span>
+                  </div>
+                )}
 
                 <UField label="Replacement unit">
                   <SelectWrap>
                     <GlassSelect
                       value={replacement}
-                      onChange={setReplacement}
+                      onChange={(value) => {
+                        setReplacement(value);
+                        // A new target needs a new acknowledgement.
+                        setConfirmed(false);
+                      }}
                       ariaLabel="Replacement unit"
                       options={[
                         { value: "", label: "Choose a replacement" },
                         ...replacementOptions.map((candidate) => ({
                           value: candidate.code,
-                          label: `${candidate.code} — ${candidate.name}`,
+                          label: `${candidate.code} — ${candidate.name}${
+                            (candidate.categoryId ?? null) === (uom.categoryId ?? null)
+                              ? ""
+                              : " · other family"
+                          }`,
                         })),
                         ...(createdReplacement &&
                         !replacementOptions.some(
@@ -1254,6 +1301,32 @@ function DeleteUnitDialog({
                     />
                   </SelectWrap>
                 </UField>
+
+                {crossesFamily && (
+                  <div className="uom-note uom-note-blue">
+                    <ArrowLeftRight className="uom-icon" />
+                    <span>
+                      {selectedReplacement?.code} belongs to another unit family. Item
+                      quantities are kept as they are - review this unit's conversion
+                      after the transfer.
+                    </span>
+                  </div>
+                )}
+
+                {hasHistory && (
+                  <label className="uom-confirm">
+                    <input
+                      type="checkbox"
+                      checked={confirmed}
+                      onChange={(event) => setConfirmed(event.target.checked)}
+                    />
+                    <span>
+                      I understand the historical sale and purchase lines will be
+                      rewritten to use{" "}
+                      <strong>{replacement || "the replacement unit"}</strong>.
+                    </span>
+                  </label>
+                )}
 
                 {creatingReplacement ? (
                   <div className="uom-inline-create">
@@ -1537,5 +1610,7 @@ function titleCase(value: string): string {
 }
 
 function toMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  // PostgREST errors are plain { message, details, hint, code } objects, not
+  // Error instances - never discard them.
+  return toErrorMessage(error, fallback);
 }

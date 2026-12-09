@@ -86,7 +86,12 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
     : null;
 
   const totals = computeTotals(lines, orderDiscountPct, settings, redeemValue);
-  const cost = computeCartCost(lines, items);
+  const cost = computeCartCost(
+    lines,
+    items,
+    input.conversions ?? [],
+    input.uoms ?? []
+  );
 
   const loyaltyEarned =
     settings.loyalty.enabled && linkedCustomerId

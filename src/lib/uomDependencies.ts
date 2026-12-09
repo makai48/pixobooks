@@ -5,12 +5,14 @@
 // but never remapped (history stays immutable); units with line history
 // can only be deactivated, never hard-deleted.
 import { supabase } from "./supabase";
-import { normUom } from "./uom";
+import { normUom, remapLineUnits, remapUnitEntries, unitsContainsFilter } from "./uom";
+import { toErrorMessage } from "./utils";
 import { currentBusinessId } from "./tenant";
 
 export type UomDependencyCounts = {
   items: number;
   conversions: number;
+  categories: number;
   purchaseLines: number;
   salesLines: number;
   adjustments: number;
@@ -19,6 +21,7 @@ export type UomDependencyCounts = {
 const ZERO: UomDependencyCounts = {
   items: 0,
   conversions: 0,
+  categories: 0,
   purchaseLines: 0,
   salesLines: 0,
   adjustments: 0,
@@ -56,7 +59,7 @@ async function countHead(table: string, orFilter: string): Promise<number> {
 async function countItemUnitArrays(code: string): Promise<number> {
   try {
     const businessId = currentBusinessId();
-    let q = supabase.from("items").select("id").contains("units", [{ code }]);
+    let q = supabase.from("items").select("id").contains("units", unitsContainsFilter(code));
     if (businessId) q = q.eq("business_id", businessId);
     const { data, error } = await q;
     if (error) return 0;
@@ -94,7 +97,7 @@ async function countLineRefs(
 export async function findUomDependencies(uomId: string): Promise<UomDependencyCounts> {
   const code = normUom(await uomCodeFor(uomId));
   if (!code) return { ...ZERO };
-  const [scalarItems, arrayItems, conversions, purchaseLines, salesLines] =
+  const [scalarItems, arrayItems, conversions, categories, purchaseLines, salesLines] =
     await Promise.all([
       countHead(
         "items",
@@ -107,12 +110,16 @@ export async function findUomDependencies(uomId: string): Promise<UomDependencyC
         `from_unit.ilike.${code},to_unit.ilike.${code},` +
           `from_uom_id.eq.${uomId},to_uom_id.eq.${uomId}`
       ),
+      // A family's reference unit is an FK to this row: the delete fails
+      // (23503) unless it is transferred too.
+      countHead("uom_categories", `reference_uom_id.eq.${uomId}`),
       countLineRefs("purchase_orders", code),
       countLineRefs("sales", code),
     ]);
   return {
     items: scalarItems + arrayItems,
     conversions,
+    categories,
     purchaseLines,
     salesLines,
     // stock_adjustments carry absolute stock numbers, never UOM codes.
@@ -127,21 +134,45 @@ export function hasHistoryDeps(d: UomDependencyCounts): boolean {
 
 /**
  * Remap master-data references (items + conversions) to a replacement
- * unit code. Historical lines are never touched — callers must refuse
- * hard-delete when hasHistoryDeps() is true.
- */
-export async function remapUomReferences(uomId: string, replacementCode: string): Promise<void> {
+ * unit code. Historical lines are handled separately by
+ * `remapHistoricalUomLines`, which callers must confirm with the user.
+ */export async function remapUomReferences(uomId: string, replacementCode: string): Promise<void> {
   const code = normUom(await uomCodeFor(uomId));
   const replacement = normUom(replacementCode);
   if (!code || !replacement || code === replacement) {
     throw new Error("Valid replacement unit required");
   }
   const businessId = currentBusinessId();
-  let repQ = supabase.from("uoms").select("id").eq("code", replacement);
+  let repQ = supabase.from("uoms").select("id, name").eq("code", replacement);
   if (businessId) repQ = repQ.eq("business_id", businessId);
   const { data: rep } = await repQ.maybeSingle();
   const repId = (rep as { id?: unknown } | null)?.id as string | undefined;
+  const repName = (rep as { name?: unknown } | null)?.name;
   if (!repId) throw new Error(`Replacement unit "${replacement}" not found`);
+
+  // The item's units[] JSONB is a reference too (it is counted as a
+  // dependency). Without this, deleting the unit left dangling codes there.
+  let unitsQ = supabase
+    .from("items")
+    .select("id, units")
+    .contains("units", unitsContainsFilter(code));
+  if (businessId) unitsQ = unitsQ.eq("business_id", businessId);
+  const { data: unitRows, error: unitsErr } = await unitsQ;
+  if (unitsErr) throw unitsErr;
+  for (const row of (unitRows || []) as { id: string; units?: unknown }[]) {
+    const units = remapUnitEntries(
+      row.units,
+      code,
+      replacement,
+      typeof repName === "string" ? repName : undefined
+    );
+    const { error } = await supabase
+      .from("items")
+      .update({ units })
+      .eq("id", row.id);
+    if (error) throw error;
+  }
+
   const scalarCols = ["base_unit", "purchase_unit", "sale_unit"] as const;
   for (const col of scalarCols) {
     let q = supabase.from("items").update({ [col]: replacement }).ilike(col, code);
@@ -156,6 +187,13 @@ export async function remapUomReferences(uomId: string, replacementCode: string)
     const { error } = await q;
     if (error) throw error;
   }
+  // A unit family's reference unit references this row (FK): without this
+  // the final delete fails with 23503.
+  const { error: categoryError } = await supabase
+    .from("uom_categories")
+    .update({ reference_uom_id: repId })
+    .eq("reference_uom_id", uomId);
+  if (categoryError) throw categoryError;
   let fromQ = supabase
     .from("unit_conversions")
     .update({ from_unit: replacement, from_uom_id: repId })
@@ -170,4 +208,85 @@ export async function remapUomReferences(uomId: string, replacementCode: string)
   if (businessId) toQ = toQ.eq("business_id", businessId);
   const { error: convErr2 } = await toQ;
   if (convErr2) throw convErr2;
+}
+
+/** Page size for the historical transfer - bounded memory, stable by id. */
+const HISTORY_PAGE = 1000;
+
+export type UomHistoryTransfer = {
+  sales: number;
+  purchases: number;
+  /** Documents that still reference the old unit because the write failed. */
+  failed: { table: string; id: string; label: string; reason: string }[];
+};
+
+/**
+ * Transfer HISTORICAL line references (sales and purchase-order lines) from
+ * one unit code to another. This rewrites stored documents, so a caller must
+ * require an explicit, confirmed user action (the delete dialog does).
+ *
+ * Every row is paged in id order and only rows whose lines actually used the
+ * old unit are written. A row the database refuses (a legacy sale that its
+ * line guard rejects, a permission, a constraint) is recorded with its real
+ * error and the scan continues - the caller must not delete the unit while
+ * anything is left behind.
+ */
+export async function remapHistoricalUomLines(
+  uomId: string,
+  replacementCode: string
+): Promise<UomHistoryTransfer> {
+  const code = normUom(await uomCodeFor(uomId));
+  const replacement = normUom(replacementCode);
+  if (!code || !replacement || code === replacement) {
+    throw new Error("Valid replacement unit required");
+  }
+  const businessId = currentBusinessId();
+  const failed: UomHistoryTransfer["failed"] = [];
+
+  const remapTable = async (
+    table: "sales" | "purchase_orders"
+  ): Promise<number> => {
+    let offset = 0;
+    let changed = 0;
+    for (;;) {
+      let q = supabase
+        .from(table)
+        .select("id, number, lines")
+        .order("id")
+        .range(offset, offset + HISTORY_PAGE - 1);
+      if (businessId) q = q.eq("business_id", businessId);
+      const { data, error } = await q;
+      if (error) throw error;
+      const rows = (data || []) as {
+        id: string;
+        number?: string | null;
+        lines?: unknown;
+      }[];
+      for (const row of rows) {
+        const result = remapLineUnits(row.lines, code, replacement);
+        if (result.changed === 0) continue;
+        const { error: updateError } = await supabase
+          .from(table)
+          .update({ lines: result.lines })
+          .eq("id", row.id);
+        if (updateError) {
+          failed.push({
+            table,
+            id: row.id,
+            label: String(row.number || row.id),
+            reason: toErrorMessage(updateError, "update rejected"),
+          });
+          continue;
+        }
+        changed += result.changed;
+      }
+      if (rows.length < HISTORY_PAGE) break;
+      offset += HISTORY_PAGE;
+    }
+    return changed;
+  };
+
+  const sales = await remapTable("sales");
+  const purchases = await remapTable("purchase_orders");
+  return { sales, purchases, failed };
 }

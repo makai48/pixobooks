@@ -74,4 +74,50 @@ describe("ItemModal channels and supplier", () => {
       expect(screen.getByRole("option", { name: code })).toBeTruthy();
     }
   });
+
+  it("shares one unit between stock and the low-stock threshold", () => {
+    mocks.uoms = [
+      { code: "pc", name: "Piece", isActive: true, discrete: true },
+      { code: "pack", name: "Pack", isActive: true, discrete: true },
+    ];
+    mocks.conversions = [{ fromUnit: "pack", toUnit: "pc", factor: 20 }];
+    render(<ItemModal item={null} onClose={() => undefined} />);
+
+    const stockUom = screen.getByLabelText(/stock on hand unit/i) as HTMLInputElement;
+    expect(stockUom.value).toBe("pc");
+    // The threshold has no selector of its own - it is locked to the stock unit.
+    expect(screen.queryByLabelText(/low-stock threshold unit/i)).toBeNull();
+    expect(
+      screen.getByTitle(/locked to the stock unit/i).textContent?.trim()
+    ).toBe("pc");
+  });
+
+  it("re-expresses stock and threshold together when the unit changes", () => {
+    mocks.uoms = [
+      { code: "pc", name: "Piece", isActive: true, discrete: true },
+      { code: "pack", name: "Pack", isActive: true, discrete: true },
+    ];
+    mocks.conversions = [{ fromUnit: "pack", toUnit: "pc", factor: 20 }];
+    render(<ItemModal item={null} onClose={() => undefined} />);
+
+    fireEvent.change(screen.getByLabelText(/initial stock on hand/i), {
+      target: { value: "40" },
+    });
+    fireEvent.change(screen.getByLabelText(/low-stock alert threshold/i), {
+      target: { value: "100" },
+    });
+
+    const unit = screen.getByLabelText(/stock on hand unit/i);
+    fireEvent.focus(unit);
+    fireEvent.change(unit, { target: { value: "pack" } });
+    fireEvent.mouseDown(screen.getByRole("option", { name: "pack" }));
+
+    // 40 pieces = 2 packs, 100 pieces = 5 packs - both keep their meaning.
+    expect(
+      (screen.getByLabelText(/initial stock on hand/i) as HTMLInputElement).value
+    ).toBe("2");
+    expect(
+      (screen.getByLabelText(/low-stock alert threshold/i) as HTMLInputElement).value
+    ).toBe("5");
+  });
 });

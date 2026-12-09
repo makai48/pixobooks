@@ -4,6 +4,10 @@ import {
   convertPrice,
   convertQuantity,
   relatedUoms,
+  remapLineUnits,
+  remapUnitEntries,
+  unitsContainsFilter,
+  replacementUomCandidates,
   validateTransactionQty,
   validateConversionProposal,
   validateCompatibility,
@@ -191,6 +195,23 @@ describe("categories + reference ratios (§2-3, §9)", () => {
     expect(validateCompatibility("kg", "litre", withLitre).compatible).toBe(false);
   });
 
+  it("explicit conversions are never gated by the family", () => {
+    const withLitre: UomInfo[] = [
+      ...FAM,
+      { code: "litre", discrete: false, categoryId: "volume", ratio: 1 },
+    ];
+    const pair = [{ fromUnit: "kg", toUnit: "litre", factor: 2 }];
+    // The user defined the relationship, so it converts and it is listed.
+    expect(convertQuantity(1, "kg", "litre", pair, [], withLitre)?.value).toBe(2);
+    expect(relatedUoms("kg", pair, [], withLitre)).toEqual(
+      expect.arrayContaining(["kg", "litre"])
+    );
+    // Price conversion follows the same rule.
+    const price = convertPrice(1000, "kg", "litre", pair, withLitre);
+    expect(price.ok).toBe(true);
+    expect(price.ok && price.value).toBe(500);
+  });
+
   it("unknown families stay compatible (legacy fallback)", () => {
     expect(validateCompatibility("ream", "mystery", FAM).compatible).toBe(true);
     expect(validateCompatibility("ream", "sheet", []).compatible).toBe(true);
@@ -198,6 +219,15 @@ describe("categories + reference ratios (§2-3, §9)", () => {
 
   it("relatedUoms respects families", () => {
     const rel = relatedUoms("ream", CHAIN, [], FAM);
+    expect(rel).toContain("sheet");
+    expect(rel).toContain("page");
+    expect(rel).not.toContain("kg");
+  });
+
+  it("relatedUoms includes units reachable through reference ratios", () => {
+    // No pair rows at all: the family reference ratios are the only link.
+    const rel = relatedUoms("ream", [], [], FAM);
+    expect(rel).toContain("ream");
     expect(rel).toContain("sheet");
     expect(rel).toContain("page");
     expect(rel).not.toContain("kg");
@@ -381,5 +411,112 @@ describe("describeRelationship (§1)", () => {
 
   it("returns null when unrelated", () => {
     expect(describeRelationship("ream", "kg", CHAIN)).toBeNull();
+  });
+});
+
+describe("replacementUomCandidates", () => {
+  const uoms = [
+    { id: "1", code: "piece", isActive: true, categoryId: "count" },
+    { id: "2", code: "box", isActive: true, categoryId: "count" },
+    { id: "3", code: "kg", isActive: true, categoryId: "weight" },
+    { id: "4", code: "old", isActive: false, categoryId: "count" },
+  ];
+
+  it("offers every active unit except the one being deleted", () => {
+    const got = replacementUomCandidates(uoms, { id: "1", categoryId: "count" });
+    expect(got.map((u) => u.code)).toEqual(["box", "kg"]);
+  });
+
+  it("puts the same family first", () => {
+    const got = replacementUomCandidates(uoms, { id: "3", categoryId: "weight" });
+    expect(got.map((u) => u.code)).toEqual(["piece", "box"]);
+  });
+
+  it("never returns the target itself", () => {
+    const got = replacementUomCandidates(uoms, { id: "2", categoryId: "count" });
+    expect(got.some((u) => u.id === "2")).toBe(false);
+  });
+
+  it("handles a target with no family", () => {
+    const got = replacementUomCandidates(uoms, { id: "1", categoryId: null });
+    expect(got.map((u) => u.code)).toEqual(["box", "kg"]);
+  });
+
+  it("is empty when it is the only active unit", () => {
+    expect(
+      replacementUomCandidates([{ id: "only", isActive: true }], { id: "only" })
+    ).toEqual([]);
+  });
+});
+
+describe("remapUnitEntries", () => {
+  const units = [
+    { code: "box", label: "Box", ratio: 12 },
+    { code: "piece", label: "Piece", ratio: 1 },
+  ];
+
+  it("rewrites the matching code and keeps every other entry", () => {
+    const out = remapUnitEntries(units, "box", "carton", "Carton");
+    expect(out[0]).toEqual({ code: "carton", label: "Carton", ratio: 12 });
+    expect(out[1]).toEqual({ code: "piece", label: "Piece", ratio: 1 });
+  });
+
+  it("keeps the label when no replacement label is given", () => {
+    expect(remapUnitEntries(units, "box", "carton")[0]).toEqual({
+      code: "carton",
+      label: "Box",
+      ratio: 12,
+    });
+  });
+
+  it("matches case and surrounding spaces", () => {
+    expect(remapUnitEntries(units, "  BOX ", "carton")[0].code).toBe("carton");
+  });
+
+  it("handles a non-array value", () => {
+    expect(remapUnitEntries(null, "a", "b")).toEqual([]);
+    expect(remapUnitEntries(undefined, "a", "b")).toEqual([]);
+  });
+
+  it("returns the same entries when nothing matches", () => {
+    expect(remapUnitEntries(units, "kg", "g")).toEqual(units);
+  });
+});
+
+describe("remapLineUnits", () => {
+  const lines = [
+    { name: "A", unit: "Pack", qty: 2 },
+    { name: "B", unit: "piece", qty: 5 },
+    { name: "C", qty: 1 },
+  ];
+
+  it("rewrites only the matching line units", () => {
+    const out = remapLineUnits(lines, "pack", "carton");
+    expect(out.changed).toBe(1);
+    expect(out.lines[0]).toEqual({ name: "A", unit: "carton", qty: 2 });
+    expect(out.lines[1]).toEqual(lines[1]);
+    expect(out.lines[2]).toEqual(lines[2]);
+  });
+
+  it("matches case and spaces and keeps the other fields", () => {
+    const out = remapLineUnits([{ unit: "  PACK ", price: 9 }], "pack", "carton");
+    expect(out.lines[0]).toEqual({ unit: "carton", price: 9 });
+  });
+
+  it("handles a non-array", () => {
+    expect(remapLineUnits(null, "a", "b")).toEqual({ lines: [], changed: 0 });
+  });
+
+  it("changes nothing when the unit is absent", () => {
+    const out = remapLineUnits(lines, "kg", "g");
+    expect(out.changed).toBe(0);
+    expect(out.lines).toEqual(lines);
+  });
+});
+
+describe("unitsContainsFilter", () => {
+  it("produces the JSON literal PostgREST expects, not [object Object]", () => {
+    expect(unitsContainsFilter("Pack")).toBe('[{"code":"pack"}]');
+    expect(JSON.parse(unitsContainsFilter("box"))).toEqual([{ code: "box" }]);
   });
 });

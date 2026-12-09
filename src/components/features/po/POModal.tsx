@@ -13,7 +13,7 @@ import GlassSelect from "@/components/ui/GlassSelect";
 import AmountInput from "@/components/ui/AmountInput";
 import MoneyText from "@/components/ui/MoneyText";
 import VendorSelect from "@/components/features/suppliers/VendorSelect";
-import { relatedUoms, validateCompatibility, validateTransactionQty } from "@/lib/uom";
+import { relatedUoms, validateTransactionQty, convertQuantity } from "@/lib/uom";
 import type { POLine, POStatus, PurchaseOrder } from "@/types";
 
 export default function POModal({
@@ -167,9 +167,10 @@ export default function POModal({
       const mat = materials.find((m) => m.id === l.materialId);
       const base = mat?.baseUnit || "pc";
       const unit = l.unit || mat?.purchaseUnit || base;
-      const compat = validateCompatibility(unit, base, uoms);
-      if (!compat.compatible) {
-        return toast.error(`"${l.name}": ${compat.reason}`);
+      // A defined conversion path is what matters - not the unit family.
+      const path = convertQuantity(1, unit, base, conversions, [], uoms);
+      if (!path || !(path.value > 0)) {
+        return toast.error(`"${l.name}": no conversion from ${unit} to ${base}`);
       }
       const check = validateTransactionQty(l.qty, unit, uoms, {
         itemAllowDecimalQty: mat?.allowDecimalQty,

@@ -244,7 +244,7 @@ export default function GlassSelect({
             ref={popRef}
             role="listbox"
             aria-label={ariaLabel}
-            className="glass-pop fixed z-[70] rounded-xl p-1 overflow-hidden animate-fade-in flex flex-col"
+            className="glass-pop fixed z-[200] rounded-xl p-1 overflow-hidden animate-fade-in flex flex-col"
             style={{
               left: pos.left,
               width: pos.width,

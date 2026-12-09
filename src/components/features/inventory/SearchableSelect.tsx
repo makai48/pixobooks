@@ -14,6 +14,8 @@ type Props = {
   emptyLabel?: string;
   invalid?: boolean;
   disabled?: boolean;
+  /** Accessible name when no visible <label htmlFor> targets this input. */
+  ariaLabel?: string;
   /** Accept the typed text as a free-form value on Enter / blur (suppliers). */
   allowFreeText?: boolean;
   /** When provided, Enter with a query that matches nothing creates it. */
@@ -38,6 +40,7 @@ export default function SearchableSelect({
   emptyLabel,
   invalid,
   disabled,
+  ariaLabel,
   allowFreeText,
   onCreate,
 }: Props) {
@@ -125,6 +128,7 @@ export default function SearchableSelect({
           autoComplete="off"
           disabled={disabled}
           aria-invalid={invalid || undefined}
+          aria-label={ariaLabel}
           role="combobox"
           aria-expanded={open}
           aria-controls={`${id}-menu`}

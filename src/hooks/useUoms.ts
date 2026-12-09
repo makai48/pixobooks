@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapUom } from "@/lib/mappers";
+import { toErrorMessage } from "@/lib/utils";
 import type { Uom } from "@/types";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { withBusiness } from "@/lib/tenant";
@@ -88,28 +89,82 @@ export function useUpsertUom() {
 export function useDeleteUom() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, replacementCode }: { id: string; replacementCode?: string }) => {
-      const { findUomDependencies, hasHistoryDeps } = await import("@/lib/uomDependencies");
+    mutationFn: async ({
+      id,
+      replacementCode,
+      actor,
+    }: {
+      id: string;
+      replacementCode?: string;
+      actor?: { id: string; name: string; role?: string } | null;
+    }) => {
+      const { findUomDependencies } = await import("@/lib/uomDependencies");
       const deps = await findUomDependencies(id);
-      if (hasHistoryDeps(deps)) {
+      const history = deps.purchaseLines + deps.salesLines;
+      const master = deps.items + deps.conversions + deps.categories + deps.adjustments;
+
+      if ((history > 0 || master > 0) && !replacementCode) {
         throw new Error(
-          `Unit has historical transactions (${describeDeps(deps)}). ` +
-            `History is immutable — deactivate the unit instead of deleting it.`
+          history > 0
+            ? `Unit has historical transactions (${describeDeps(deps)}). Deactivate it, or choose a replacement unit to transfer the history to.`
+            : `Unit is used by ${master} record${master > 1 ? "s" : ""} (${describeDeps(deps)}). Deactivate it or supply a replacement unit.`
         );
       }
-      const total = deps.items + deps.conversions + deps.purchaseLines + deps.salesLines + deps.adjustments;
-      if (total > 0 && !replacementCode) {
-        throw new Error(
-          `Unit is used by ${total} record${total > 1 ? "s" : ""} ` +
-            `(${describeDeps(deps)}). Deactivate it or supply a replacement unit.`
-        );
+
+      let moved = 0;
+      let auditMeta: Record<string, unknown> | null = null;
+      if (replacementCode) {
+        // Prefer the server-side transfer: it rewrites legacy sale documents
+        // that the sale-line guard rejects from the client, atomically.
+        const { data, error } = await supabase.rpc("transfer_uom_history", {
+          p_from: id,
+          p_to_code: replacementCode,
+        });
+
+        if (!error) {
+          const summary = (data ?? {}) as Record<string, unknown>;
+          moved =
+            Number(summary.sales_lines ?? 0) +
+            Number(summary.purchase_lines ?? 0);
+          auditMeta = { replacement: replacementCode, ...summary };
+        } else if (error.code === "PGRST202" || error.code === "42883") {
+          // Migration not applied yet: fall back to the client-side scan.
+          const { remapHistoricalUomLines } = await import("@/lib/uomDependencies");
+          const result = await remapHistoricalUomLines(id, replacementCode);
+          moved = result.sales + result.purchases;
+          if (result.failed.length > 0) {
+            const first = result.failed[0];
+            throw new Error(
+              `${moved} line${moved === 1 ? "" : "s"} moved, but ${result.failed.length} document${result.failed.length === 1 ? "" : "s"} could not be updated ` +
+                `(${first.table} ${first.label}: ${first.reason}). The unit was NOT deleted.`
+            );
+          }
+          auditMeta = {
+            replacement: replacementCode,
+            salesLines: result.sales,
+            purchaseLines: result.purchases,
+          };
+        } else {
+          throw new Error(
+            toErrorMessage(error, "Could not transfer the historical units")
+          );
+        }
+
+        if (moved > 0 && auditMeta) {
+          // Rewriting documents deserves a trail; logAudit never throws.
+          const { logAudit } = await import("@/lib/audit");
+          await logAudit(actor, "uom.history_transfer", "uom", id, auditMeta);
+        }
       }
-      if (total > 0 && replacementCode) {
+
+      if (master > 0 && replacementCode) {
         const { remapUomReferences } = await import("@/lib/uomDependencies");
         await remapUomReferences(id, replacementCode);
       }
+
       const { error } = await supabase.from("uoms").delete().eq("id", id);
       if (error) throw error;
+      return { moved };
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["uoms"] });
@@ -119,10 +174,11 @@ export function useDeleteUom() {
   });
 }
 
-function describeDeps(d: { items: number; conversions: number; purchaseLines: number; salesLines: number; adjustments: number }): string {
+function describeDeps(d: { items: number; conversions: number; categories: number; purchaseLines: number; salesLines: number; adjustments: number }): string {
   const parts: string[] = [];
   if (d.items) parts.push(`${d.items} items`);
   if (d.conversions) parts.push(`${d.conversions} conversions`);
+  if (d.categories) parts.push(`${d.categories} unit families`);
   if (d.purchaseLines) parts.push(`${d.purchaseLines} PO lines`);
   if (d.salesLines) parts.push(`${d.salesLines} sale lines`);
   if (d.adjustments) parts.push(`${d.adjustments} adjustments`);

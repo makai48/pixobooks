@@ -11,10 +11,14 @@ import {
 // Item image column removed from list views by design — images remain in ItemModal edit view.
 import { toast } from "sonner";
 import { useItems, useDeleteItem, useSeedSampleData } from "@/hooks/useItems";
+import { useUnitConversions } from "@/hooks/useUnitConversions";
+import { useUoms } from "@/hooks/useUoms";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
 import { cn, formatCurrency, formatMoney } from "@/lib/utils";
 import { computeItemCost, producibleFromBOM } from "@/lib/pos";
+import { marginPercent, saleUnitCost } from "@/lib/itemPricing";
+import { stockInSaleUnit } from "@/lib/stockDisplay";
 import { ITEM_TYPE_META, type Item, type ItemType } from "@/types";
 import ItemModal from "@/components/features/inventory/ItemModal";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
@@ -36,6 +40,24 @@ export default function Inventory() {
   const canEdit = can("inventory.edit");
   const { data: items = [], isLoading } = useItems();
   const { data: settings } = useShopSettings();
+  // Needed to read a cost stored in one unit against a price in another.
+  const { data: conversions = [] } = useUnitConversions();
+  const { data: uoms = [] } = useUoms();
+
+  /** The item's cost in its SELLING unit - the only figure comparable with the price. */
+  const costInSaleUnit = (it: Item): number => {
+    const raw = computeItemCost(it, items);
+    // A kit's total is already per produced unit.
+    if (it.bom && it.bom.length > 0) return raw;
+    return saleUnitCost({
+      cost: raw,
+      costUom: it.costUom,
+      saleUom: it.priceUom || it.saleUnit,
+      fallbackUom: it.baseUnit,
+      conversions,
+      uoms,
+    });
+  };
   const del = useDeleteItem();
   const seed = useSeedSampleData();
 
@@ -283,9 +305,9 @@ export default function Inventory() {
                 </thead>
                 <tbody>
                   {filtered.map((it) => {
-                    const cost = computeItemCost(it, items);
-                    const margin =
-                      it.price > 0 ? ((it.price - cost) / it.price) * 100 : 0;
+                    const rawCost = computeItemCost(it, items);
+                    const cost = costInSaleUnit(it);
+                    const margin = marginPercent(it.price, cost);
                     const meta = ITEM_TYPE_META[it.itemType];
                     const stocked =
                       it.itemType === "material" ||
@@ -298,6 +320,16 @@ export default function Inventory() {
                     const producible = isProductWithBom
                       ? producibleFromBOM(it, items)
                       : { qty: 0 };
+                    // On-hand in the unit the shop sells in, remainder in base.
+                    const stockView = stocked
+                      ? stockInSaleUnit({
+                          stock: it.stock,
+                          saleUom: it.saleUnit,
+                          baseUom: it.baseUnit,
+                          conversions,
+                          uoms,
+                        })
+                      : null;
                     return (
                       <tr key={it.id} className="border-t hover:bg-paper/40">
                         <td className="p-3 pl-5">
@@ -340,9 +372,14 @@ export default function Inventory() {
                           <span className="chip bg-ink/5 border">{it.category}</span>
                         </td>
                         <td className="p-3 text-right num">
-                          {stocked ? (
+                          {stockView ? (
                             <span className={cn(low && "text-danger font-semibold")}>
-                              {`${it.stock.toLocaleString()} ${it.baseUnit}`}
+                              {`${stockView.whole.toLocaleString()} ${stockView.unit}`}
+                              {stockView.remainder > 0 && (
+                                <span className="block text-[10px] text-ink-mute font-normal">
+                                  {`${stockView.remainder.toLocaleString()} ${stockView.remainderUnit}`}
+                                </span>
+                              )}
                             </span>
                           ) : isProductWithBom ? (
                             <span className={cn(producible.qty === 0 && "text-warning font-semibold")}>
@@ -364,14 +401,21 @@ export default function Inventory() {
                             </div>
                           )}
                         </td>
-                        <td className="p-3 text-right num">
+                        <td
+                          className="p-3 text-right num"
+                          title={
+                            cost !== rawCost
+                              ? `Stored: ${formatCurrency(rawCost, settings?.currency)} per ${it.costUom || it.baseUnit}`
+                              : undefined
+                          }
+                        >
                           {formatCurrency(cost, settings?.currency)}
                         </td>
                         <td className="p-3 text-right num font-semibold">
                           {meta.sellable ? formatCurrency(it.price, settings?.currency) : "—"}
                         </td>
                         <td className="p-3 text-right num">
-                          {it.price > 0 ? `${margin.toFixed(0)}%` : "—"}
+                          {it.price > 0 ? `${margin.toFixed(2)}%` : "-"}
                         </td>
                         <td className="p-3 pr-5 text-right">
                           <div className="flex justify-end gap-1">
@@ -427,7 +471,7 @@ export default function Inventory() {
             ) : (
               <div className="paper-card overflow-hidden divide-y">
                 {filtered.map((it) => {
-                  const cost = computeItemCost(it, items);
+                  const cost = costInSaleUnit(it);
                   const meta = ITEM_TYPE_META[it.itemType];
                   const stocked =
                     it.itemType === "material" ||
@@ -439,8 +483,19 @@ export default function Inventory() {
                   const producible = isProductWithBom
                     ? producibleFromBOM(it, items)
                     : { qty: 0 };
+                  const stockView = stockInSaleUnit({
+                    stock: it.stock,
+                    saleUom: it.saleUnit,
+                    baseUom: it.baseUnit,
+                    conversions,
+                    uoms,
+                  });
                   const stockText = stocked
-                    ? `${it.stock.toLocaleString()} ${it.baseUnit}`
+                    ? `${stockView.whole.toLocaleString()} ${stockView.unit}${
+                        stockView.remainder > 0
+                          ? ` · ${stockView.remainder.toLocaleString()} ${stockView.remainderUnit}`
+                          : ""
+                      }`
                     : isProductWithBom
                     ? `${producible.qty.toLocaleString()} ${it.baseUnit}`
                     : "—";

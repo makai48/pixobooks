@@ -1,4 +1,5 @@
 import type { Item, SaleLine, Settings, UnitConversion } from "@/types";
+import { saleUnitCost } from "@/lib/itemPricing";
 
 export function computeItemCost(item: Item, allItems: Item[]): number {
   if (item.bom && item.bom.length > 0) {
@@ -38,11 +39,35 @@ export function computeTotals(
   return { subtotal, lineDiscountTotal, orderDiscountValue, tax, total };
 }
 
-export function computeCartCost(lines: SaleLine[], allItems: Item[]): number {
+/**
+ * Cost of a cart, with every item's cost read in the unit the line sells in.
+ *
+ * The stored cost is per base unit while `line.qty` is in the sale unit, so
+ * multiplying them raw understated cost (and overstated profit) whenever the
+ * two differ - a pack of 20 sold as one pack booked a twentieth of its cost.
+ */
+export function computeCartCost(
+  lines: SaleLine[],
+  allItems: Item[],
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: NonNullable<Parameters<typeof saleUnitCost>[0]["uoms"]> = []
+): number {
   return lines.reduce((sum, line) => {
     const it = allItems.find((i) => i.id === line.itemId);
     if (!it) return sum;
-    return sum + computeItemCost(it, allItems) * line.qty;
+    const raw = computeItemCost(it, allItems);
+    const unitCost =
+      it.bom && it.bom.length > 0
+        ? raw
+        : saleUnitCost({
+            cost: raw,
+            costUom: it.costUom,
+            saleUom: line.unit || it.saleUnit,
+            fallbackUom: it.baseUnit,
+            conversions,
+            uoms,
+          });
+    return sum + unitCost * line.qty;
   }, 0);
 }
 

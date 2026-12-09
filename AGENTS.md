@@ -7,7 +7,7 @@ PixoBooks is a multi-business POS and business-management PWA built with Vite 5,
 - `npm run dev` — local dev server on `http://localhost:8080` (base `/`).
 - `npm run typecheck` — `tsc -b --pretty false`.
 - `npm run lint` — ESLint.
-- `npm run test` — Vitest (560 tests).
+- `npm run test` — Vitest (586 tests).
 - `npm run build` — typecheck + production build (base `/`).
 
 Run typecheck, lint, build, and tests before calling a non-trivial change done.
@@ -62,7 +62,8 @@ Run typecheck, lint, build, and tests before calling a non-trivial change done.
 - **Fixes are global by default.** A bug reported for one person, shop or row is a class of bug: fix it in the shared layer every consumer reads (mappers, the identity directory, the write helpers), not with a one-off data edit or a screen-specific branch. Keep the raw value as a fallback when no register entry matches, so unrelated data is never rewritten.
 
 ## UI/UX command protocol
-- For every UI/UX request, first ask which screen sizes must be implemented: mobile (`<768px`), tablet (`768–1023px`), laptop (`1024–1279px`), and desktop (`>=1280px`). If the user says "all", implement and verify all four. Every UI/UX change must explicitly define behavior for all four ranges; never rely on a desktop-only `md:` change being sufficient for mobile, tablet or laptop.
+- For every UI/UX request, first ask which screen sizes must be implemented: mobile (`<768px`), tablet (`768-1023px`), laptop (`1024-1279px`), and desktop (`>=1280px`). If the user says "all", implement and verify all four. Every UI/UX change must explicitly define behavior for all four ranges; never rely on a desktop-only `md:` change being sufficient for mobile, tablet or laptop.
+- **Audit dense panels at their real rendered width.** The roster column is 280px at >=1024px, so its header must be sized for 280px, not for the phone. Check that the title stays on one line, the kicker and count are not clipped, and actions collapse to icon-only (with `aria-label` and `title`) when labels would crush the title. After any type edit, re-check that phone text is never larger than its `md:` value.
 - Treat the active V3 skin as the source of truth. Use semantic tokens (`paper`, `card`, `ink`, `line`, `brand`, status colors) rather than hardcoded colors. The `surface-*` classes are subtle tints — a low-alpha wash of the skin's own token over the paper card (brand/success/cyan 18%, warning 20%, danger 16%, ink 7%) with a 36–42% border; `surface-soft` stays a wash for secondary emphasis.
 - Tinted metric cards carry meaning, never decoration: `brand` = headline revenue/skin identity, `success` = money in or profit, `danger` = owed or an exception, `warning` = a liability such as tax, `cyan` = raw materials, `ink` = neutral fact (counts, costs, inventory value). Inventory keeps the flat `surface-*` wash; Sales currently uses neutral `paper-card` StatCards with no fill, gradient, icon or solid variant and retains the established uppercase label/Fraunces value typography. Other deliberate metric surfaces may use `StatCard`'s `fill` and `variant="solid"`. Surface class names must stay string literals (see `FILL_CLASS`) or Tailwind purges them.
 - Use the navigation icon language everywhere: Lucide outline, `1.75` inactive / `2.25` active, optical size 16–18px.

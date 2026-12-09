@@ -143,9 +143,10 @@ export function convertQuantity(
   if (!from || !to) return null;
   if (!Number.isFinite(qty)) return null;
   if (from === to) return { value: qty, path: [from] };
-  if (!validateCompatibility(from, to, uoms).compatible) return null;
+  // Reference ratios are an inference and need a shared family.
   const viaRef = convertViaReference(qty, from, to, uoms);
   if (viaRef) return viaRef;
+  // Explicit pair rows are user-defined facts: the family never gates them.
   const g = edgesFrom(conversions, extraEdges);
   // BFS for shortest path (fewest hops).
   const prev = new Map<string, { from: string; factor: number }>();
@@ -177,7 +178,8 @@ export function convertQuantity(
 }
 
 /** All units mathematically related to `code` (itself included).
- *  With master data, only family-compatible units are returned. */
+ *  Explicit conversions are followed regardless of family; reference-ratio
+ *  families add their members. */
 export function relatedUoms(
   code: string,
   conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[],
@@ -193,10 +195,20 @@ export function relatedUoms(
     const cur = queue.shift()!;
     for (const e of g.get(cur) ?? []) {
       if (seen.has(e.to)) continue;
-      if (!validateCompatibility(start, e.to, uoms).compatible) continue;
+      // A defined relationship is a fact - the family is not a gate.
       seen.add(e.to);
       queue.push(e.to);
     }
+  }
+  // Units in the same family also convert through their reference ratios
+  // (§3) without any explicit pair row. Include every unit conversion can
+  // actually reach, so a "related units" list matches the maths.
+  for (const u of uoms) {
+    const target = normUom(u.code);
+    if (!target || seen.has(target)) continue;
+    if (!validateCompatibility(start, target, uoms).compatible) continue;
+    if (convertQuantity(1, start, target, conversions, extraEdges, uoms) === null) continue;
+    seen.add(target);
   }
   return [...seen];
 }
@@ -204,6 +216,77 @@ export function relatedUoms(
 export function isWhole(n: number): boolean {
   if (!Number.isFinite(n)) return false;
   return Math.abs(n - Math.round(n)) < EPS;
+}
+
+/**
+ * Rewrite `units[]` entries that point at `fromCode` to `toCode` (keeping
+ * every other field). Used when a unit is deleted and its items are moved.
+ */
+export function remapUnitEntries(
+  units: unknown,
+  fromCode: string,
+  toCode: string,
+  toLabel?: string
+): Record<string, unknown>[] {
+  const from = normUom(fromCode);
+  const list = Array.isArray(units) ? units : [];
+  return list.map((entry) => {
+    const u = (entry ?? {}) as Record<string, unknown>;
+    if (normUom(typeof u.code === "string" ? u.code : "") !== from) return u;
+    return { ...u, code: toCode, ...(toLabel ? { label: toLabel } : {}) };
+  });
+}
+
+/**
+ * PostgREST jsonb containment literal for one `items.units[]` entry.
+ *
+ * The client cannot send a JavaScript object: it is stringified into
+ * `[object Object]` and PostgREST answers 400. The filter needs the JSON text,
+ * e.g. `cs.[{"code":"pack"}]`.
+ */
+export function unitsContainsFilter(code: string): string {
+  return JSON.stringify([{ code: normUom(code) }]);
+}
+
+/**
+ * Rewrite the `unit` of every transaction line that used `fromCode` to
+ * `toCode`. Used when a unit with history is being retired and its historical
+ * references are transferred. Other fields are untouched.
+ */
+export function remapLineUnits(
+  lines: unknown,
+  fromCode: string,
+  toCode: string
+): { lines: Record<string, unknown>[]; changed: number } {
+  const from = normUom(fromCode);
+  const list = Array.isArray(lines) ? lines : [];
+  let changed = 0;
+  const next = list.map((entry) => {
+    const line = (entry ?? {}) as Record<string, unknown>;
+    const unit = typeof line.unit === "string" ? line.unit : "";
+    if (!from || normUom(unit) !== from) return line;
+    changed += 1;
+    return { ...line, unit: toCode };
+  });
+  return { lines: next, changed };
+}
+
+/**
+ * Transfer targets when deleting a unit: every other active unit, with the
+ * ones from the same family first (they keep quantities meaningful without a
+ * conversion). Never the unit being deleted, never an inactive one.
+ */
+export function replacementUomCandidates<
+  T extends { id: string; isActive?: boolean; categoryId?: string | null },
+>(uoms: readonly T[], target: { id: string; categoryId?: string | null }): T[] {
+  const family = target.categoryId ?? null;
+  const candidates = uoms.filter(
+    (u) => u.id !== target.id && u.isActive !== false
+  );
+  return [
+    ...candidates.filter((u) => (u.categoryId ?? null) === family),
+    ...candidates.filter((u) => (u.categoryId ?? null) !== family),
+  ];
 }
 
 function findUom(code: unknown, uoms: Pick<Uom, "code">[]): number {
@@ -358,10 +441,7 @@ export function validateProductUomConfig(
     }
   }
   for (const [a, b, role] of [[purchase, base, "Purchase"], [sale, base, "Sales"]] as const) {
-    const compat = validateCompatibility(a, b, uoms);
-    if (!compat.compatible) {
-      return { ok: false, reason: `${role} UOM "${a}" is incompatible with inventory UOM "${b}" (${compat.reason})` };
-    }
+    // The family is not a gate: an explicit conversion path is the proof.
     const path = convertQuantity(1, a, b, conversions, [], uoms);
     if (!path || !(path.value > 0)) {
       return { ok: false, reason: `${role} UOM "${a}" has no conversion path to inventory UOM "${b}" — add a conversion first` };
@@ -446,8 +526,8 @@ export function convertPrice(
   if (!Number.isFinite(price) || price < 0) {
     return { ok: false, reason: "Price must be zero or greater" };
   }
-  const compat = validateCompatibility(from, to, uoms);
-  if (!compat.compatible) return { ok: false, reason: compat.reason || "Incompatible UOMs" };
+  // No family gate here: an explicit conversion is a user-defined fact. The
+  // reference-ratio path below still needs a shared family, by its own maths.
   // Money converts INVERSELY to quantities: if 1 box = 100 sheets, then a
   // 12,000/box price is 12,000 ÷ 100 = 120/sheet (not ×100).
   const r = convertQuantity(1, from, to, conversions, extraEdges, uoms);

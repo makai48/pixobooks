@@ -260,6 +260,30 @@ available for other deliberate uses, but Sales does not opt into them.
   `prefers-reduced-motion: no-preference`.
 - Disable drift, carousel and spotlight under reduced motion.
 
+## Recognising layout imperfections
+
+Scan every changed surface for these before calling it done. They are defects, not taste:
+
+- **Crowded header row.** Labelled actions beside a title in a narrow panel: the
+  title collapses to "T… / M…" or wraps. Measure padding + gaps + (buttons ×
+  width) against the panel width. Fix by making the actions icon-only
+  (`aria-label` + `title`), never by shrinking the title.
+- **Wrapped heading in a fixed column.** A heading breaking onto two lines in a
+  280px column is clipped hierarchy: truncate deliberately or shorten the copy.
+- **Type inversion.** After any size edit, no phone text may be larger than its
+  `md:` counterpart (`text-[11px] md:text-[10px]` is a bug).
+- **Unreadable floor.** Below 10px on a phone is decoration, not information.
+- **Touch targets.** Under 44×44 below 768px for primary targets; secondary icon
+  buttons may stay compact only when spaced at least 8px apart and labelled.
+- **Interaction silence.** No `:focus-visible`, no press feedback,
+  `transition: all`, or motion without a `prefers-reduced-motion` opt-out.
+- **Scroll without affordance.** An overflowing tab strip or table needs an edge
+  fade or a visible scrollbar.
+- **Blank states.** Loading, empty and error states are designed, not one grey line.
+
+Check widths where the component actually renders: the roster is 280px at
+≥1024px and full-width below it.
+
 ## Rules
 
 - Never swap the global Paper & Ink theme to force V3 on one screen; scope

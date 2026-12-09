@@ -32,3 +32,39 @@ export function recognisedSaleCost(
   if (!conv.ok) return null;
   return Math.round(conv.value * 100) / 100;
 }
+
+/**
+ * The item's cost expressed in its SELLING unit.
+ *
+ * Items store `cost` in `costUom` (the base unit, written on save) while
+ * `price` is per `priceUom`/sale unit. Comparing the two raw numbers is
+ * meaningless when they differ - a pack of 20 with a 750/piece cost and an
+ * 18 000/pack price is a 16.7 % margin, not 96 %. Falls back to the stored
+ * cost when the units cannot be converted, so it is never worse than before.
+ */
+export function saleUnitCost(opts: {
+  cost: number;
+  costUom?: string | null;
+  saleUom?: string | null;
+  fallbackUom?: string | null;
+  conversions: Conversions;
+  uoms?: Uoms;
+}): number {
+  const from = opts.costUom || opts.fallbackUom || "";
+  const to = opts.saleUom || opts.fallbackUom || "";
+  if (!from || !to || from.toLowerCase() === to.toLowerCase()) return opts.cost;
+  const conv = convertPrice(
+    opts.cost,
+    from,
+    to,
+    opts.conversions,
+    opts.uoms ?? []
+  );
+  return conv.ok ? conv.value : opts.cost;
+}
+
+/** Gross margin as a percentage of the selling price. 0 when there is no price. */
+export function marginPercent(price: number, cost: number): number {
+  if (!(price > 0)) return 0;
+  return ((price - cost) / price) * 100;
+}

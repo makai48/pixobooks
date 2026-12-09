@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTotals, computeItemCost, producibleFromBOM, decrementStock, restoreStock } from "@/lib/pos";
+import { computeTotals, computeItemCost, computeCartCost, producibleFromBOM, decrementStock, restoreStock } from "@/lib/pos";
 import type { Item, SaleLine } from "@/types";
 
 const item = (over: Partial<Item>): Item => ({
@@ -47,6 +47,32 @@ describe("computeItemCost", () => {
     const mat = item({ id: "m1", cost: 5, stock: 100 });
     const prod = item({ id: "p1", cost: 999, bom: [{ materialId: "m1", qty: 3 }] });
     expect(computeItemCost(prod, [mat, prod])).toBe(15);
+  });
+});
+
+describe("computeCartCost", () => {
+  // One pack holds 20 sheets; the item costs 550 per sheet.
+  const conversions = [{ fromUnit: "pack", toUnit: "sheet", factor: 20 }];
+  const paper = item({
+    id: "p1",
+    name: "A4 Paper",
+    cost: 550,
+    baseUnit: "sheet",
+    saleUnit: "sheet",
+    costUom: "sheet",
+    priceUom: "sheet",
+  });
+  const line = (unit: string, qty: number): SaleLine =>
+    ({ itemId: "p1", name: "A4 Paper", qty, unit, unitPrice: 1500, discountPct: 0 }) as SaleLine;
+
+  it("reads the cost in the unit each line sells in", () => {
+    expect(computeCartCost([line("sheet", 2)], [paper], conversions)).toBe(1100);
+    // One pack is 20 sheets, so it costs 20 x 550.
+    expect(computeCartCost([line("pack", 1)], [paper], conversions)).toBe(11000);
+  });
+
+  it("falls back to the stored cost when the units cannot convert", () => {
+    expect(computeCartCost([line("kg", 2)], [paper], conversions)).toBe(1100);
   });
 });
 

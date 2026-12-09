@@ -27,7 +27,7 @@ import {
   DRAWINGS_CATEGORY,
   EXPENSE_CATEGORIES,
 } from "@/types";
-import { cn, formatMoney, localISODate, todayISO } from "@/lib/utils";
+import { cn, formatCurrency, formatMoney, localISODate, todayISO } from "@/lib/utils";
 import { DEFAULT_DATE_FORMAT, formatDateByPreference } from "@/lib/dateFormat";
 import { DEFAULT_WEEK_START, resolveRange } from "@/lib/week";
 
@@ -237,7 +237,7 @@ export default function Expenses() {
               </button>
             </div>
 
-            <div className="ml-auto flex items-center gap-1.5 max-md:ml-0 max-md:w-full max-md:justify-between">
+            <div className="ml-auto flex flex-wrap items-center gap-1.5 max-md:ml-0 max-md:w-full max-md:justify-between">
               <GlassSelect
                 value={activeRange}
                 onChange={(value) => {
@@ -301,6 +301,18 @@ export default function Expenses() {
                     <span className="sm:hidden">New</span>
                   </button>
                 )}
+              </div>
+              {/* The ledger total, always visible for both tabs. On phones it
+                  wraps to its own full-width row; on desktop it sits at the
+                  right edge of the action row. */}
+              <div
+                className="num inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line bg-card px-2 text-[11px] font-semibold text-ink max-md:order-last max-md:w-full max-md:justify-between max-md:px-3"
+                title={`${tab === "drawings" ? "Total drawings" : "Total expenses"}: ${formatCurrency(total, currency)}`}
+              >
+                <span className="font-normal uppercase tracking-wide text-ink-mute">
+                  Total
+                </span>
+                <span className="min-w-0 truncate">{formatMoney(total, currency)}</span>
               </div>
             </div>
           </div>
@@ -497,7 +509,7 @@ export default function Expenses() {
               {formatDateByPreference(from, dateFormat)} →{" "}
               {formatDateByPreference(to, dateFormat)}
             </span>
-            <span className="num">
+            <span className="num font-semibold text-ink">
               {filtered.length} record{filtered.length === 1 ? "" : "s"} ·{" "}
               {formatMoney(total, currency)}
             </span>
