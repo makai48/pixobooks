@@ -116,6 +116,8 @@ export default function Dashboard() {
    */
   const stockLabelFor = (item: Item): string => {
     const meta = ITEM_TYPE_META[item.itemType];
+    // A service holds no stock - never show a quantity for it.
+    if (item.productCategory === "service") return "Service";
     if (item.itemType === "product") {
       if (item.bom && item.bom.length > 0) {
         const { qty } = producibleFromBOM(item, items);

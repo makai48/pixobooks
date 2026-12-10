@@ -7,7 +7,7 @@ PixoBooks is a multi-business POS and business-management PWA built with Vite 5,
 - `npm run dev` — local dev server on `http://localhost:8080` (base `/`).
 - `npm run typecheck` — `tsc -b --pretty false`.
 - `npm run lint` — ESLint.
-- `npm run test` — Vitest (586 tests).
+- `npm run test` — Vitest (605 tests).
 - `npm run build` — typecheck + production build (base `/`).
 
 Run typecheck, lint, build, and tests before calling a non-trivial change done.
@@ -206,6 +206,10 @@ Run typecheck, lint, build, and tests before calling a non-trivial change done.
 - The import run lives in `src/lib/importJob.ts` (module-level store + `useImportJob`), **not** in `ImportDataModal`. Settings unmounts on navigation, so component-owned state used to lose the progress while the promises kept running. Never move the run back into React state.
 - `ImportJobBanner` (`src/components/features/settings/ImportJobBanner.tsx`) is mounted by `AppLayout` and shows live progress on every route except `/settings`, where the full panel is visible. After completion both surfaces offer **More imports** and **Cancel**.
 - `startImportJob` bumps a `runId`; stale async completions are ignored, so reset/start while a previous run is finishing cannot corrupt the store. Tests must call `resetImportJob()` in `beforeEach`.
+
+## Services are not inventory
+- `productCategory: "service"` means billed work: no stock, no cost, no low-stock alert, no BOM, no stock movement. `src/lib/itemKind.ts` (`isServiceItem`, `tracksStock`) is the single source for that rule - never compare `itemType` directly to decide whether something is stocked (a service is stored as `itemType: "ready"`).
+- The database enforces it too (`20261210000001_service_items_no_stock.sql`): a guard trigger zeroes stock/cost/threshold on service rows, and `build_sale_movements_authoritative` skips service lines so a sale can never drive a service's stock negative or consume a BOM for it.
 
 ## Inventory duplication
 - Cloning an item opens `CloneSetupModal` (`src/components/features/inventory/ItemModal.tsx`) **before** the edit form and requires a SKU that differs from the source and from every existing item, plus a barcode that is either blank or unused. `nextFreeSku` suggests `SKU-2`, `SKU-3`, ….

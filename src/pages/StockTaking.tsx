@@ -32,6 +32,7 @@ import { useStockLedgerActivation, useStockMovements } from "@/hooks/useStockMov
 import { stockDeltasForLines } from "@/lib/pos";
 import { reconcileItem } from "@/lib/stockReconcile";
 import { validateTransactionQty } from "@/lib/uom";
+import { tracksStock } from "@/lib/itemKind";
 import type { Item, StockAdjustment, StockMovementSourceType } from "@/types";
 import { MONTH_NAMES } from "@/types";
 
@@ -130,13 +131,7 @@ export default function StockTaking() {
   );
 
   const stocked = useMemo(
-    () =>
-      items.filter(
-        (i) =>
-          i.itemType === "material" ||
-          i.itemType === "intermediate" ||
-          i.itemType === "ready"
-      ),
+    () => items.filter((i) => tracksStock(i)),
     [items]
   );
 

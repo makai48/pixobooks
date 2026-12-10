@@ -369,6 +369,8 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
       items.filter(
         (i) =>
           (i.itemType === "material" || i.itemType === "intermediate") &&
+          // A service holds no stock, so it can never be a BOM component.
+          i.productCategory !== "service" &&
           i.id !== item?.id
       ),
     [items, item?.id]
@@ -1224,7 +1226,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                       value={form.preferredSupplierId || form.preferredSupplierName}
                     />
                   </div>
-                  <div className="form-group" id="lowStockField">
+                  <div className={cn("form-group", isService && "hidden")} id="lowStockField">
                     <label className="label" htmlFor="lowStockAlert">
                       Low-Stock Alert Threshold
                     </label>

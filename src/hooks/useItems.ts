@@ -33,23 +33,27 @@ export function buildItemRow(item: UpsertPayload): Record<string, unknown> {
   const itemType = item.itemType || (item.isMaterial ? "material" : "product");
   const isMaterial = itemType === "material" || itemType === "intermediate";
   const baseUnit = item.baseUnit || "pc";
+  // A service is billed work: it never carries stock, cost or a stock alert.
+  // Enforced here as well as in the form, so an import or a clone cannot
+  // reintroduce them.
+  const isService = item.productCategory === "service";
   return {
     sku: item.sku,
     barcode: item.barcode || null,
     name: item.name,
     category: item.category || "General",
     price: item.price ?? 0,
-    cost: item.cost ?? 0,
-    stock: item.stock ?? 0,
+    cost: isService ? 0 : item.cost ?? 0,
+    stock: isService ? 0 : item.stock ?? 0,
     base_unit: baseUnit,
     units: item.units || [],
-    bom: item.bom || null,
-    is_material: isMaterial,
+    bom: isService ? null : item.bom || null,
+    is_material: isService ? false : isMaterial,
     item_type: itemType,
     image_url: item.imageUrl || null,
     suppliers: item.suppliers || [],
     emoji: item.emoji || null,
-    low_stock_threshold: item.lowStockThreshold ?? 10,
+    low_stock_threshold: isService ? 0 : item.lowStockThreshold ?? 10,
     allow_decimal_qty: !!item.allowDecimalQty,
     purchase_unit: item.purchaseUnit || baseUnit,
     sale_unit: item.saleUnit || baseUnit,

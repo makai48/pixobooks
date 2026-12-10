@@ -19,6 +19,7 @@ import { cn, formatCurrency, formatMoney } from "@/lib/utils";
 import { computeItemCost, producibleFromBOM } from "@/lib/pos";
 import { marginPercent, saleUnitCost } from "@/lib/itemPricing";
 import { stockInSaleUnit } from "@/lib/stockDisplay";
+import { tracksStock } from "@/lib/itemKind";
 import { ITEM_TYPE_META, type Item, type ItemType } from "@/types";
 import ItemModal from "@/components/features/inventory/ItemModal";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
@@ -95,9 +96,7 @@ export default function Inventory() {
     const ready = items.filter((i) => i.itemType === "ready").length;
     const materials = items.filter((i) => i.itemType === "material").length;
     const intermediate = items.filter((i) => i.itemType === "intermediate").length;
-    const stocked = items.filter(
-      (i) => i.itemType === "material" || i.itemType === "intermediate" || i.itemType === "ready"
-    );
+    const stocked = items.filter((i) => tracksStock(i));
     const invValue = stocked.reduce((s, m) => s + m.stock * m.cost, 0);
     const low = stocked.filter(
       (m) => m.stock <= (m.lowStockThreshold ?? 10)
@@ -309,10 +308,7 @@ export default function Inventory() {
                     const cost = costInSaleUnit(it);
                     const margin = marginPercent(it.price, cost);
                     const meta = ITEM_TYPE_META[it.itemType];
-                    const stocked =
-                      it.itemType === "material" ||
-                      it.itemType === "intermediate" ||
-                      it.itemType === "ready";
+                    const stocked = tracksStock(it);
                     const low = stocked && it.stock <= (it.lowStockThreshold ?? 10);
                     // For products, remaining stock = BOM-limited producible qty.
                     const isProductWithBom =
@@ -473,10 +469,7 @@ export default function Inventory() {
                 {filtered.map((it) => {
                   const cost = costInSaleUnit(it);
                   const meta = ITEM_TYPE_META[it.itemType];
-                  const stocked =
-                    it.itemType === "material" ||
-                    it.itemType === "intermediate" ||
-                    it.itemType === "ready";
+                  const stocked = tracksStock(it);
                   const low = stocked && it.stock <= (it.lowStockThreshold ?? 10);
                   const isProductWithBom =
                     it.itemType === "product" && !!it.bom && it.bom.length > 0;

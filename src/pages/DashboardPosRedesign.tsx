@@ -116,6 +116,8 @@ export default function DashboardPosRedesign() {
    */
   const stockLabelFor = (item: Item): string => {
     const meta = ITEM_TYPE_META[item.itemType];
+    // A service holds no stock - never show a quantity for it.
+    if (item.productCategory === "service") return "Service";
     if (item.itemType === "product") {
       if (item.bom && item.bom.length > 0) {
         const { qty } = producibleFromBOM(item, items);
@@ -717,8 +719,10 @@ export default function DashboardPosRedesign() {
                 const qty = inCart?.qty || 0;
                 const stockLabel = stockLabelFor(item);
                 const canMake = item.itemType === "product" && item.bom && item.bom.length > 0 ? producibleFromBOM(item, items).qty : null;
-                const outOfStock = canMake !== null ? canMake <= 0 : (item.itemType !== "product" && (item.stock || 0) <= 0);
-                const lowStock = !outOfStock && canMake !== null ? canMake <= 5 : (!outOfStock && item.itemType !== "product" && (item.stock || 0) > 0 && (item.stock || 0) <= 5);
+                // Services are always available: they hold no stock to run out of.
+                const isService = item.productCategory === "service";
+                const outOfStock = isService ? false : canMake !== null ? canMake <= 0 : (item.itemType !== "product" && (item.stock || 0) <= 0);
+                const lowStock = isService ? false : !outOfStock && canMake !== null ? canMake <= 5 : (!outOfStock && item.itemType !== "product" && (item.stock || 0) > 0 && (item.stock || 0) <= 5);
                 const formatted = formatCurrency(item.price, settings?.currency);
                 const parts = formatted.split(" ");
                 const cur = parts.length > 1 ? parts[0] : "";
