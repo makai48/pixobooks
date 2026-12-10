@@ -19,10 +19,11 @@ import SupplierModal from "@/components/features/suppliers/SupplierModal";
 import StatCard from "@/components/ui/StatCard";
 import type { SupplierRecord } from "@/types";
 import { formatCurrency } from "@/lib/utils";
+import QueryErrorState from "@/components/common/QueryErrorState";
 
 export default function Suppliers() {
   const { can } = useAuth();
-  const { data: suppliers = [], isLoading } = useSuppliers();
+  const { data: suppliers = [], isLoading, isError, error, refetch } = useSuppliers();
   const { data: settings } = useShopSettings();
   const del = useDeleteSupplier();
 
@@ -69,6 +70,7 @@ export default function Suppliers() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search suppliers, items, contacts..."
+            aria-label="Search suppliers by name, item or contact"
             className="input input-sm pl-7 md:pl-9"
           />
         </div>
@@ -101,6 +103,12 @@ export default function Suppliers() {
 
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
+      ) : isError ? (
+        <QueryErrorState
+          error={error}
+          onRetry={() => refetch()}
+          title="Suppliers could not be loaded"
+        />
       ) : filtered.length === 0 ? (
         <div className="paper-card p-8 md:p-10 text-center">
           <Truck className="w-8 h-8 md:w-10 md:h-10 mx-auto text-ink-mute" />
@@ -143,8 +151,9 @@ export default function Suppliers() {
                   )}
                   <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5 md:mt-1 text-[9px] md:text-[11px] text-ink-soft">
                     {s.email && (
-                      <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
-                        <Mail className="w-2.5 h-2.5 md:w-3 md:h-3 shrink-0" /> {s.email}
+                      <span className="inline-flex min-w-0 items-start gap-1">
+                        <Mail className="mt-0.5 w-2.5 h-2.5 md:w-3 md:h-3 shrink-0" />{" "}
+                        <span className="break-all">{s.email}</span>
                       </span>
                     )}
                     {s.phone && (

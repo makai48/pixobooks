@@ -9,6 +9,7 @@ import {
 } from "@/lib/import";
 import { queryClient } from "@/lib/appQueryClient";
 import type { Employee } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
 
 /** Same actor shape `importData` accepts (for the audit trail). */
 export type ImportActor = Pick<Employee, "id" | "name"> & { role?: string };
@@ -150,7 +151,7 @@ export async function startImportJob(opts: {
     }
   } catch (err) {
     if (id !== runId) return;
-    const message = err instanceof Error ? err.message : "Import failed";
+    const message = toErrorMessage(err, "Import failed");
     setJob({ ...job, phase: "error", error: message, finishedAt: Date.now() });
     toast.error(message);
   }

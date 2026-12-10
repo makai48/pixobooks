@@ -22,6 +22,7 @@ import {
 } from "@/hooks/useAccountApprovals";
 import { cn, formatDateTime, timeAgo } from "@/lib/utils";
 import type { AccountApprovalRequest } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
 
 export default function AccountApprovalsPage() {
   const { profile, can, isAppAdmin } = useAuth();
@@ -79,7 +80,7 @@ export default function AccountApprovalsPage() {
         `Approved ${r.employeeName}. They can now sign in and will be asked to set a permanent password.`
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Approval failed");
+      toast.error(toErrorMessage(err, "Approval failed"));
     }
   };
 
@@ -97,7 +98,7 @@ export default function AccountApprovalsPage() {
       });
       toast.success("Request rejected");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Reject failed");
+      toast.error(toErrorMessage(err, "Reject failed"));
     }
   };
 

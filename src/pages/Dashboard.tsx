@@ -58,7 +58,7 @@ import {
 } from "@/types";
 import { cn, formatCurrency, formatNumber, formatIntegerWithCommas, formatAmountInput, wrapByWords, toErrorMessage } from "@/lib/utils";
 import { currencyByCode } from "@/lib/referenceData";
-import { computeTotals, producibleFromBOM } from "@/lib/pos";
+import { computeTotals, maxLoyaltyRedeemPoints, producibleFromBOM } from "@/lib/pos";
 import { holdHint } from "@/lib/businessClues";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
 import {
@@ -335,12 +335,17 @@ export default function Dashboard() {
     clearPosDraft(draftStorage);
   };
 
-  const redeemValue = settings?.loyalty.enabled ? loyaltyRedeem * (settings?.loyalty.dollarPerPoint || 0) : 0;
-
   const preDiscountTotal = cart.reduce((s, l) => s + l.qty * l.unitPrice * (1 - l.discountPct / 100), 0);
   const effectiveOrderPct = discountType === "amount"
     ? preDiscountTotal > 0 ? Math.min(100, (orderDiscountAmount / preDiscountTotal) * 100) : 0
     : orderDiscountPct;
+  const maxRedeemablePoints = settings
+    ? maxLoyaltyRedeemPoints(cart, effectiveOrderPct, settings.loyalty)
+    : 0;
+  const effectiveLoyaltyRedeem = Math.min(loyaltyRedeem, maxRedeemablePoints);
+  const redeemValue = settings?.loyalty.enabled
+    ? effectiveLoyaltyRedeem * (settings?.loyalty.dollarPerPoint || 0)
+    : 0;
 
   const totals = settings
     ? computeTotals(cart, effectiveOrderPct, settings, redeemValue)
@@ -366,6 +371,9 @@ export default function Dashboard() {
     }
     if (!settings) return toast.error("Settings still loading");
     if (loyaltyRedeem > availablePoints) return toast.error("Not enough loyalty points");
+    if (loyaltyRedeem > maxRedeemablePoints) {
+      return toast.error("Loyalty redemption cannot exceed the value of this basket");
+    }
     if ((method === "credit" || method === "partial") && !customerId)
       return toast.error("Select a customer to accept credit/partial sales");
     const { resolveActor } = await import("@/lib/actor");
@@ -383,7 +391,7 @@ export default function Dashboard() {
       cashierRole: actor.role,
       items,
       settings,
-      loyaltyRedeemPoints: loyaltyRedeem,
+      loyaltyRedeemPoints: effectiveLoyaltyRedeem,
       amountPaid,
       uoms,
       conversions,
@@ -495,7 +503,7 @@ export default function Dashboard() {
       toast.success(`Ticket "${holdLabel.trim()}" held`);
       clearCart(); setHoldDialogOpen(false); setHoldLabel("");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to hold");
+      toast.error(toErrorMessage(err, "Failed to hold"));
     }
   };
 
@@ -517,7 +525,10 @@ export default function Dashboard() {
     toast.success(`Resumed "${t.label}" — still on hold until you confirm or clear`);
   };
 
-  useEffect(() => { if (loyaltyRedeem > availablePoints) setLoyaltyRedeem(0); }, [availablePoints, loyaltyRedeem]);
+  useEffect(() => {
+    if (loyaltyRedeem > availablePoints) setLoyaltyRedeem(0);
+    else if (loyaltyRedeem > maxRedeemablePoints) setLoyaltyRedeem(maxRedeemablePoints);
+  }, [availablePoints, loyaltyRedeem, maxRedeemablePoints]);
 
   const draftRestored = useRef(false);
   useEffect(() => {
@@ -558,7 +569,7 @@ export default function Dashboard() {
               onClick={() =>
                 seedSample.mutate(undefined, {
                   onSuccess: () => toast.success("Sample data loaded"),
-                  onError: (e) => toast.error(e instanceof Error ? e.message : "Seed failed"),
+                  onError: (e) => toast.error(toErrorMessage(e, "Seed failed")),
                 })
               }
               className="btn btn-primary"
@@ -991,6 +1002,7 @@ export default function Dashboard() {
                                       type="text"
                                       inputMode="decimal"
                                       placeholder="disc."
+                                      aria-label={`Discount percent for ${l.name}`}
                                       value={
                                         rawDiscountMap[l.itemId] !== undefined
                                           ? rawDiscountMap[l.itemId]
@@ -1031,6 +1043,7 @@ export default function Dashboard() {
                                       inputMode="decimal"
                                       placeholder="disc."
                                       title={`Discount per unit (${settings?.currency})`}
+                                      aria-label={`Discount per unit for ${l.name}`}
                                       value={discValue}
                                       onChange={(e) => {
                                         const formatted = formatAmountInput(e.target.value);
@@ -1161,7 +1174,7 @@ export default function Dashboard() {
                               }}
                               className={cn(
                                 "w-16 h-7 text-center num font-semibold border rounded outline-none bg-transparent text-xs px-1",
-                                l.qty === 0 && "border-warning/60 text-warning"
+                                l.qty === 0 && "border-warning/60 text-warning-ink"
                               )}
                             />
                           );
@@ -1215,7 +1228,7 @@ export default function Dashboard() {
               <label htmlFor="pos-loyalty-input" className="label text-[10px] inline-flex items-center gap-1">
                 <Gift className="w-3 h-3" />Redeem points ({availablePoints})
               </label>
-              <input id="pos-loyalty-input" type="number" min={0} max={availablePoints} value={loyaltyRedeem} onChange={(e) => setLoyaltyRedeem(Math.min(availablePoints, Math.max(0, Number(e.target.value))))} className="input h-8 w-20 num text-right text-xs" />
+              <input id="pos-loyalty-input" type="number" min={0} max={Math.min(availablePoints, maxRedeemablePoints)} value={loyaltyRedeem} onChange={(e) => setLoyaltyRedeem(Math.min(availablePoints, maxRedeemablePoints, Math.max(0, Number(e.target.value))))} className="input h-8 w-20 num text-right text-xs" />
             </div>
           )}
 
@@ -1230,7 +1243,7 @@ export default function Dashboard() {
               <Row label="Order discount" value={"− " + formatNumber(totals.orderDiscountValue, settings?.currency)} subtle />
             )}
             {redeemValue > 0 && (
-              <Row label={`Loyalty (${loyaltyRedeem} pts)`} value={"− " + formatNumber(redeemValue, settings?.currency)} subtle />
+              <Row label={`Loyalty (${effectiveLoyaltyRedeem} pts)`} value={"− " + formatNumber(redeemValue, settings?.currency)} subtle />
             )}
             <Row label={`Tax (${settings?.taxRate}%)`} value={formatNumber(totals.tax, settings?.currency)} subtle />
           </div>
@@ -1518,12 +1531,12 @@ function ReceiptModal({
               </div>
               <div className="font-display text-lg font-bold text-ink">{sale.number}</div>
             </div>
-            <button onClick={onClose} className="rounded-md h-8 w-8 flex items-center justify-center hover:bg-paper text-ink">
+            <button aria-label="Close" title="Close" onClick={onClose} className="rounded-md h-8 w-8 flex items-center justify-center hover:bg-paper text-ink tap-target">
               <X className="w-4 h-4" />
             </button>
           </div>
           {sale.id.startsWith("offline-") && (
-            <div className="px-4 py-2 bg-warning/10 border-b border-warning/30 text-xs text-warning text-center no-print">
+            <div className="px-4 py-2 bg-warning/10 border-b border-warning/30 text-xs text-warning-ink text-center no-print">
               Queued offline — pending sync. Numbers match what will be saved.
             </div>
           )}
@@ -1588,7 +1601,7 @@ function CategoryManagerModal({ existingItemCategories, customCategories, onClos
       qc.invalidateQueries({ queryKey: ["items"] });
       toast.success(`Renamed to ${to}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Rename failed");
+      toast.error(toErrorMessage(err, "Rename failed"));
     } finally {
       setSaving(false);
     }
@@ -1607,7 +1620,7 @@ function CategoryManagerModal({ existingItemCategories, customCategories, onClos
       qc.invalidateQueries({ queryKey: ["items"] });
       toast.success(`Deleted "${name}"`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Delete failed");
+      toast.error(toErrorMessage(err, "Delete failed"));
     } finally {
       setSaving(false);
     }
@@ -1616,7 +1629,7 @@ function CategoryManagerModal({ existingItemCategories, customCategories, onClos
   const save = () => {
     updateSettings.mutate({ categories: pool }, {
       onSuccess: () => { toast.success("Categories saved"); onClose(); },
-      onError: (e) => toast.error(e instanceof Error ? e.message : "Save failed"),
+      onError: (e) => toast.error(toErrorMessage(e, "Save failed")),
     });
   };
 
@@ -1628,7 +1641,7 @@ function CategoryManagerModal({ existingItemCategories, customCategories, onClos
             <div className="text-[11px] uppercase tracking-widest text-ink-mute">POS categories</div>
             <h2 className="font-display text-lg font-bold text-ink">Manage categories</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0" aria-label="Close">
+          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target" aria-label="Close">
             <X className="w-4 h-4" />
           </button>
         </div>

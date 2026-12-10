@@ -4,10 +4,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAuditLogs } from "@/hooks/useAudit";
 import { formatDateTime } from "@/lib/utils";
 import SubNav from "@/components/layout/SubNav";
+import QueryErrorState from "@/components/common/QueryErrorState";
 
 export default function AuditLogPage() {
   const { can, isAppAdmin } = useAuth();
-  const { data: logs = [], isLoading } = useAuditLogs(500);
+  const { data: logs = [], isLoading, isError, error, refetch } = useAuditLogs(500);
   const [q, setQ] = useState("");
 
   const canView = isAppAdmin || can("audit.view");
@@ -61,13 +62,71 @@ export default function AuditLogPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Filter by actor, action, entity..."
+            aria-label="Filter audit entries by actor, action or entity"
             className="input input-sm pl-7 md:pl-9"
           />
         </div>
       </div>
 
+      {/* Phones get stacked entries: a six-column ledger cannot be read at
+          320px, and scrolling a table sideways hides who did what. */}
+      <div className="paper-card overflow-hidden md:hidden">
+        {isLoading ? (
+          <div className="p-6 text-center text-ink-mute text-xs">Loading…</div>
+        ) : isError ? (
+          <QueryErrorState
+            error={error}
+            onRetry={() => refetch()}
+            title="The audit log could not be loaded"
+            className="border-0"
+          />
+        ) : filtered.length === 0 ? (
+          <div className="p-6 text-center text-ink-mute text-xs">No audit entries.</div>
+        ) : (
+          <div className="divide-y divide-line">
+            {filtered.map((l) => (
+              <div key={l.id} className="px-3 py-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="flex min-w-0 items-baseline gap-1 text-[11px] font-semibold">
+                    <span className="truncate">{l.actor_name}</span>
+                    {l.actor_role && (
+                      <span className="shrink-0 text-[8px] uppercase tracking-[0.12em] text-ink-mute">
+                        {l.actor_role}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 num text-[9.5px] leading-tight text-ink-mute">
+                    {formatDateTime(l.created_at)}
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <span className="chip bg-ink/5 px-1.5 py-0 text-[9px]">{l.action}</span>
+                  <span className="min-w-0 truncate text-[10px] text-ink-mute">
+                    {l.entity || "—"}
+                    {l.entity_id && (
+                      <span className="ml-1 font-mono text-[8px] opacity-70">
+                        #{l.entity_id.slice(0, 6)}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {l.meta && Object.keys(l.meta).length > 0 && (
+                  <div
+                    className="mt-1 truncate font-mono text-[9px] text-ink-mute"
+                    title={JSON.stringify(l.meta)}
+                  >
+                    {JSON.stringify(l.meta).slice(0, 60)}
+                    {JSON.stringify(l.meta).length > 60 ? "…" : ""}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Row height reduced ~67% (was ~80px per entry, now ~26px) */}
-      <div className="paper-card overflow-hidden">
+      <div className="paper-card hidden overflow-hidden md:block">
         <div className="overflow-auto max-h-[75vh] scroll-lined">
           <table className="w-full text-[10px]">
             <thead>
@@ -85,6 +144,17 @@ export default function AuditLogPage() {
                 <tr>
                   <td colSpan={6} className="p-6 text-center text-ink-mute text-xs">
                     Loading...
+                  </td>
+                </tr>
+              ) : isError ? (
+                <tr>
+                  <td colSpan={6} className="p-0">
+                    <QueryErrorState
+                      error={error}
+                      onRetry={() => refetch()}
+                      title="The audit log could not be loaded"
+                      className="border-0"
+                    />
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (

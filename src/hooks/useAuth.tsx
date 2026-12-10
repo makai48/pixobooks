@@ -6,13 +6,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { mapEmployee } from "@/lib/mappers";
 import type { Employee, Permission } from "@/types";
 import { isAdminRole, isShopAdmin } from "@/types";
+import { clearPersistedSnapshots } from "@/lib/queryPersist";
+import { toErrorMessage } from "@/lib/utils";
 
 type AuthCtx = {
   user: User | null;
@@ -36,6 +38,16 @@ function readProfileSnapshot(): Employee | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Employee;
     if (!parsed || typeof parsed !== "object" || !parsed.id) return null;
+    // Older builds stored the complete employee row here. Scrub those fields
+    // before the snapshot can ever hydrate the auth context again.
+    parsed.pin = "";
+    delete parsed.salary;
+    delete parsed.phone;
+    delete parsed.address;
+    delete parsed.emergencyContact;
+    delete parsed.emergencyContactPhone;
+    delete parsed.failedLoginCount;
+    delete parsed.lockedUntil;
     return parsed;
   } catch {
     return null;
@@ -48,7 +60,27 @@ function writeProfileSnapshot(p: Employee | null): void {
       localStorage.removeItem(PROFILE_SNAPSHOT_KEY);
       return;
     }
-    localStorage.setItem(PROFILE_SNAPSHOT_KEY, JSON.stringify(p));
+    const {
+      salary: _salary,
+      phone: _phone,
+      address: _address,
+      emergencyContact: _emergencyContact,
+      emergencyContactPhone: _emergencyContactPhone,
+      failedLoginCount: _failedLoginCount,
+      lockedUntil: _lockedUntil,
+      ...safe
+    } = p;
+    void _salary;
+    void _phone;
+    void _address;
+    void _emergencyContact;
+    void _emergencyContactPhone;
+    void _failedLoginCount;
+    void _lockedUntil;
+    localStorage.setItem(
+      PROFILE_SNAPSHOT_KEY,
+      JSON.stringify({ ...safe, pin: "" }),
+    );
   } catch {
     // private mode — session just won't survive refresh
   }
@@ -70,6 +102,7 @@ function sanitizeProfile(raw: Record<string, unknown> | null): Record<string, un
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   // Seed from the last-known snapshot so tabs/permissions render instantly
   // on hard refresh while offline; the live fetch below replaces it.
@@ -81,7 +114,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function loadProfile(uid: string) {
     const { data, error } = await supabase
       .from("user_profiles")
-      .select("*")
+      .select(
+        "id,email,username,display_name,full_name,role,permissions,active,branch_id,avatar_url,hire_date,notes,created_at,approval_status,approval_requested_at,approved_at,approved_by,approved_by_name,must_change_password,temp_password_expires_at,invited_by,invited_by_name,invited_at",
+      )
       .eq("id", uid)
       .maybeSingle();
     if (error) {
@@ -159,6 +194,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
         setProfile(null);
         writeProfileSnapshot(null);
+        clearPersistedSnapshots();
+        queryClient.clear();
         setLoading(false);
       } else if (event === "TOKEN_REFRESHED" && session?.user) {
         setUser(session.user);
@@ -173,7 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(safety);
       subscription.unsubscribe();
     };
-  }, []);
+  }, [queryClient]);
 
   const roleLower = profile?.role?.toLowerCase() || "";
   // Access is role-based (any email): legacy supreme email still counts.
@@ -204,16 +241,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout: async () => {
         try {
           await supabase.auth.signOut();
+          clearPersistedSnapshots();
+          queryClient.clear();
           toast.success("Signed out");
         } catch (err) {
           toast.error(
-            err instanceof Error ? err.message : "Could not sign out"
+            toErrorMessage(err, "Could not sign out")
           );
           throw err;
         }
       },
     }),
-    [user, profile, loading, isAdmin, isManager, isAppAdmin]
+    [user, profile, loading, isAdmin, isManager, isAppAdmin, queryClient]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

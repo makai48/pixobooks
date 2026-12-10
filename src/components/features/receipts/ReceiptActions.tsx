@@ -6,6 +6,7 @@ import { quickSizes, corporateSizes } from "@/lib/receiptSizes";
 import { describePrintError, printSaleReceipt } from "@/lib/printing";
 import { cn } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
+import { toErrorMessage } from "@/lib/utils";
 
 /**
  * Uniform receipt footer: output options + Print + PDF download + Done.
@@ -122,7 +123,7 @@ export default function ReceiptActions({
         design,
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "PDF failed");
+      toast.error(toErrorMessage(err, "PDF failed"));
     } finally {
       setBusy(false);
     }

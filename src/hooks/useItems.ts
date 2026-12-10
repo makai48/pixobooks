@@ -14,7 +14,16 @@ export function useItems() {
   return useQuery({
     queryKey: ["items", businessId],
     queryFn: async () => {
-      let q = supabase.from("items").select("*").order("name");
+      // Explicit columns: the row holds the image URL only (uploads go to
+      // Storage), and a new wide column must never join the catalog payload
+      // by default. Legacy rows that still carry an inline base64 image are
+      // the only weight left here.
+      let q = supabase
+        .from("items")
+        .select(
+          "id, sku, barcode, name, category, price, cost, stock, base_unit, base_uom_id, units, bom, is_material, item_type, image_url, suppliers, emoji, low_stock_threshold, allow_decimal_qty, purchase_unit, sale_unit, purchase_uom_id, sale_uom_id, preferred_supplier_id, preferred_supplier_name, price_uom, cost_uom, product_category, can_purchase, can_sell, pos_visible, created_at, updated_at",
+        )
+        .order("name");
       if (businessId) q = q.eq("business_id", businessId);
       const { data, error } = await q;
       if (error) throw error;
@@ -166,35 +175,6 @@ export function useDeleteItem() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["items"] });
       qc.invalidateQueries({ queryKey: ["stock_movements"] });
-    },
-  });
-}
-
-export function usePurgeDemoData() {
-  const qc = useQueryClient();
-  const active = useActiveBusiness();
-  const businessId = active === "none" ? null : active;
-  return useMutation({
-    mutationFn: async () => {
-      // Delete in dependency-safe order. Requires user confirmation in UI.
-      // Only removes rows matching bundled seed SKUs/names to avoid wiping real data.
-      const seedSkus = seedItems.map((i) => i.sku);
-      const seedNames = seedCustomers.map((c) => c.name);
-      if (seedSkus.length > 0) {
-        let q = supabase.from("items").delete().in("sku", seedSkus);
-        if (businessId) q = q.eq("business_id", businessId);
-        const { error } = await q;
-        if (error) throw error;
-      }
-      if (seedNames.length > 0) {
-        let q = supabase.from("customers").delete().in("name", seedNames);
-        if (businessId) q = q.eq("business_id", businessId);
-        const { error } = await q;
-        if (error) throw error;
-      }
-    },
-    onSuccess: () => {
-      qc.invalidateQueries();
     },
   });
 }

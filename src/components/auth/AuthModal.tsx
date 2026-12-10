@@ -1,5 +1,6 @@
-import { useEffect, useId, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 export type AuthModalProps = {
   kicker: string;
@@ -24,22 +25,17 @@ export default function AuthModal({
   wide = false,
 }: AuthModalProps) {
   const titleId = useId();
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   return (
     <div className="reg-modal-backdrop" onClick={onClose}>
       <div
+        ref={panelRef}
         className={wide ? "reg-modal reg-modal-wide" : "reg-modal"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="reg-modal-head">
@@ -49,7 +45,7 @@ export default function AuthModal({
               {title}
             </h2>
           </div>
-          <button onClick={onClose} className="reg-modal-close" aria-label="Close">
+          <button onClick={onClose} className="reg-modal-close tap-target" aria-label="Close">
             <X aria-hidden="true" />
           </button>
         </div>

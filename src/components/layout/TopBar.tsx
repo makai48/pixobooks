@@ -91,6 +91,8 @@ export default function TopBar({ onOpenMenu, collapsed, onToggleCollapse }: Prop
         <NotificationBell />
         <button
           className="btn btn-primary btn-sm md:h-9 md:px-4"
+          aria-label="Sign out"
+          title="Sign out"
           onClick={async () => {
             await logout();
             nav("/login");

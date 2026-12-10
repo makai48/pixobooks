@@ -11,12 +11,13 @@ import { useAuth } from "@/hooks/useAuth";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { cn, formatCurrency, formatDateTime } from "@/lib/utils";
 import MoneyText from "@/components/ui/MoneyText";
+import QueryErrorState from "@/components/common/QueryErrorState";
 
 export default function HeldTickets() {
   const nav = useNavigate();
   const { profile } = useAuth();
   const { data: settings } = useShopSettings();
-  const { data: tickets = [], isLoading } = useHeldTickets();
+  const { data: tickets = [], isLoading, isError, error, refetch } = useHeldTickets();
   const del = useDeleteHeldTicket();
   const [q, setQ] = useState("");
   const [scope, setScope] = useState<"mine" | "all">("all");
@@ -74,6 +75,7 @@ export default function HeldTickets() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search by label or customer"
+            aria-label="Search held tickets by label or customer"
             className="input input-sm pl-7 md:pl-9"
           />
         </div>
@@ -119,6 +121,12 @@ export default function HeldTickets() {
 
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
+      ) : isError ? (
+        <QueryErrorState
+          error={error}
+          onRetry={() => refetch()}
+          title="Held tickets could not be loaded"
+        />
       ) : filtered.length === 0 ? (
         <div className="paper-card p-8 md:p-12 text-center">
           <PauseCircle className="w-8 h-8 md:w-10 md:h-10 text-ink-mute mx-auto" />

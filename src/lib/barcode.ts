@@ -17,17 +17,6 @@ const TO_JSBARCODE: Record<string, string> = {
   CODABAR: "CODABAR",
 };
 
-export const BARCODE_FORMATS = [
-  "EAN_13",
-  "EAN_8",
-  "UPC_A",
-  "UPC_E",
-  "CODE_128",
-  "CODE_39",
-  "ITF",
-  "CODABAR",
-] as const;
-
 export function toJsBarcodeFormat(format?: string | null): string {
   return TO_JSBARCODE[(format || "").toUpperCase()] ?? "CODE128";
 }
@@ -79,5 +68,3 @@ export function barcodeLabel(format?: string | null): string {  const key = (for
   return "Code 128";
 }
 
-/** Decorative but valid EAN-13 shown inside the live scanning frame. */
-export const SAMPLE_BARCODE = "1234567890128";

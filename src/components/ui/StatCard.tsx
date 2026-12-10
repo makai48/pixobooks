@@ -46,6 +46,7 @@ export default function StatCard({
   const [expanded, setExpanded] = useState(false);
   const showFull = expanded && !!fullValue;
   const solid = variant === "solid" && !!fill;
+  const canExpand = !!fullValue;
 
   return (
     <div
@@ -54,9 +55,25 @@ export default function StatCard({
         solid
           ? "stat-card--solid p-3 md:p-7 min-h-[72px] md:min-h-[150px]"
           : "p-2 md:p-4",
-        fill && FILL_CLASS[fill]
+        fill && FILL_CLASS[fill],
+        canExpand &&
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
       )}
-      onDoubleClick={() => setExpanded((e) => !e)}
+      role={canExpand ? "button" : undefined}
+      tabIndex={canExpand ? 0 : undefined}
+      aria-expanded={canExpand ? expanded : undefined}
+      aria-label={canExpand ? `${label}: ${fullValue}` : undefined}
+      onClick={canExpand ? () => setExpanded((e) => !e) : undefined}
+      onKeyDown={
+        canExpand
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                setExpanded((e) => !e);
+              }
+            }
+          : undefined
+      }
     >
       <div className="stat-card__body min-w-0">
         <div
@@ -64,7 +81,7 @@ export default function StatCard({
             "stat-card__label truncate",
             solid
               ? "text-[11px] md:text-[clamp(18px,1.8vw,23px)] font-medium leading-none tracking-[-0.015em]"
-              : "text-[7px] md:text-[11px] uppercase tracking-wide md:tracking-widest leading-none",
+              : "text-[10px] md:text-[11px] uppercase tracking-wide md:tracking-widest leading-none",
             !solid && (fill ? "stat-label" : "text-ink-mute")
           )}
         >
@@ -79,13 +96,13 @@ export default function StatCard({
               : "font-display font-bold num mt-0.5 md:mt-1 leading-tight",
             !solid &&
               (showFull
-                ? "text-[7px] md:text-[clamp(0.65rem,3vw,0.95rem)]"
+                ? "text-[10px] md:text-[clamp(0.65rem,3vw,0.95rem)]"
                 : "text-[12px] md:text-[clamp(1rem,5.5vw,1.5rem)]"),
             !fill && tone === "success" && "text-success",
             !fill && tone === "danger" && "text-danger",
             !fill && tone === "cyan" && "text-cyan-reg",
             !fill && tone === "magenta" && "text-magenta-reg",
-            !fill && tone === "warning" && "text-warning"
+            !fill && tone === "warning" && "text-warning-ink"
           )}
         >
           <MoneyText

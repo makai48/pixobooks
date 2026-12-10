@@ -15,6 +15,8 @@ import { canAddBranch, getPlanLimits } from "@/lib/billing";
 import GlassSelect from "@/components/ui/GlassSelect";
 import { upgradeToast } from "@/components/billing/UpgradePrompt";
 import { cn } from "@/lib/utils";
+import { toErrorMessage } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 const ACCESS_LABELS: Record<LegacyAdminAccess, string> = {
   none: "No cross-business access",
@@ -38,6 +40,7 @@ export default function CreateWorkspaceDialog({
   const createBusiness = useCreateBusiness();
   const createBranch = useCreateBranch();
   const activeBusiness = useActiveBusiness();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   const canManageBranches =
     activeBusiness !== "none" &&
@@ -83,7 +86,7 @@ export default function CreateWorkspaceDialog({
       toast.success("Business created");
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create business");
+      toast.error(toErrorMessage(err, "Could not create business"));
     }
   };
 
@@ -101,13 +104,14 @@ export default function CreateWorkspaceDialog({
       toast.success(`Branch "${branch.name}" created`);
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create branch");
+      toast.error(toErrorMessage(err, "Could not create branch"));
     }
   };
 
   return (
     <div className="fixed inset-0 z-[70] bg-ink/40 flex items-center justify-center p-4 animate-fade-in">
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={mode === "business" ? "Create business" : "Create branch"}
@@ -122,7 +126,7 @@ export default function CreateWorkspaceDialog({
               {mode === "business" ? "Create business" : "Create branch"}
             </h2>
           </div>
-          <button type="button" onClick={onClose} className="btn btn-ghost">
+          <button aria-label="Close" title="Close" type="button" onClick={onClose} className="btn btn-ghost tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>

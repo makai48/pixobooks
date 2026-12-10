@@ -10,10 +10,13 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+coverage
 *.local
 *.tsbuildinfo
 .env
 .env.*
+# The template is meant to be committed; only real env files are secret.
+!.env.example
 
 # Editor directories and files
 .vscode/*

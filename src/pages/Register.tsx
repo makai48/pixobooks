@@ -43,6 +43,7 @@ import {
 } from "@/lib/referenceData";
 import { businessNameHint } from "@/lib/businessClues";
 import type { DateFormat } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
 import "@/styles/auth.css";
 
 type Step = "details" | "otp";
@@ -218,7 +219,7 @@ export default function Register() {
       toast.success(`Verification code sent to ${email}`);
       setStep("otp");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to send code");
+      toast.error(toErrorMessage(err, "Failed to send code"));
     } finally {
       setLoading(false);
     }
@@ -277,7 +278,7 @@ export default function Register() {
       }
       nav("/");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Verification failed");
+      toast.error(toErrorMessage(err, "Verification failed"));
       setLoading(false);
     }
   };

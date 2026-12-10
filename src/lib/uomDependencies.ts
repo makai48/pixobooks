@@ -127,11 +127,6 @@ export async function findUomDependencies(uomId: string): Promise<UomDependencyC
   };
 }
 
-/** True when any HISTORICAL (immutable) record references the unit. */
-export function hasHistoryDeps(d: UomDependencyCounts): boolean {
-  return d.purchaseLines > 0 || d.salesLines > 0;
-}
-
 /**
  * Remap master-data references (items + conversions) to a replacement
  * unit code. Historical lines are handled separately by

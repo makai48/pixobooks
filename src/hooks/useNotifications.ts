@@ -89,20 +89,6 @@ export function useMarkAllNotificationsRead() {
   });
 }
 
-export function useDismissNotification() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from("notifications")
-        .update({ dismissed_at: new Date().toISOString() })
-        .eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
-  });
-}
-
 /** The catalog. Falls back to the bundled mirror when the table is absent. */
 export function useNotificationKinds() {
   return useQuery({

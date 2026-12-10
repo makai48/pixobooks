@@ -69,14 +69,9 @@ export default function ChangePassword() {
       });
       if (authErr) throw authErr;
 
-      // 2. Clear the must_change_password + temp expiry flags on the profile
-      const { error: profErr } = await supabase
-        .from("user_profiles")
-        .update({
-          must_change_password: false,
-          temp_password_expires_at: null,
-        })
-        .eq("id", user.id);
+      // 2. Clear the flags through the server-side self-service RPC. A normal
+      // profile update is intentionally blocked from changing security fields.
+      const { error: profErr } = await supabase.rpc("complete_password_change");
       if (profErr) throw profErr;
 
       await refreshProfile();
@@ -151,7 +146,9 @@ export default function ChangePassword() {
                 type="button"
                 onClick={() => setShow((s) => !s)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink"
-                tabIndex={-1}
+                aria-label={show ? "Hide password" : "Show password"}
+                aria-pressed={show}
+                title={show ? "Hide password" : "Show password"}
               >
                 {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>

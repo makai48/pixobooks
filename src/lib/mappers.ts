@@ -9,7 +9,6 @@ import type {
   Employee,
   Settings,
   ThemePreset,
-  LoyaltyTransaction,
   ItemType,
   UnitConversion,
   SupplierRecord,
@@ -509,19 +508,6 @@ function parseTxnAllowancePolicy(raw: unknown): TransactionAllowancePolicy {
     requireApproval: p.requireApproval !== false,
     approverRole: p.approverRole === "accountant" ? "accountant" : "manager",
     dismissed: Array.isArray(p.dismissed) ? p.dismissed.filter((d): d is string => typeof d === "string") : [],
-  };
-}
-
-export function mapLoyaltyTx(r: DbRow): LoyaltyTransaction {
-  return {
-    id: r.id,
-    customerId: r.customer_id,
-    saleId: r.sale_id,
-    points: n(r.points),
-    type: r.type,
-    notes: r.notes,
-    createdBy: r.created_by,
-    createdAt: r.created_at,
   };
 }
 

@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Boxes, ClipboardList, ShoppingBag, Truck, Ruler } from "lucide-react";
 import SubNav, { type SubNavItem } from "./SubNav";
-import UomManagerModal from "@/components/features/uom/UomManagerModal";
 import { useAuth } from "@/hooks/useAuth";
 
+const UomManagerModal = lazy(
+  () => import("@/components/features/uom/UomManagerModal"),
+);
 const ROUTES = ["/inventory", "/stock-taking", "/purchase-orders", "/suppliers"];
 
 export default function InventoryTabs() {
@@ -37,7 +39,11 @@ export default function InventoryTabs() {
       <div className="shrink-0 border-b bg-card/80 backdrop-blur px-3 md:px-6 py-2">
         <SubNav items={items} className="!bg-transparent !border-0 !shadow-none !p-0" />
       </div>
-      {unitsOpen && <UomManagerModal onClose={() => setUnitsOpen(false)} />}
+      {unitsOpen && (
+        <Suspense fallback={null}>
+          <UomManagerModal onClose={() => setUnitsOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 }

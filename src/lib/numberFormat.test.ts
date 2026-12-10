@@ -5,6 +5,7 @@ import {
   DEFAULT_NUMBER_FORMAT,
   formatMoneyWithFormat,
   formatPlainNumber,
+  formatQuantity,
   formatForDisplay,
   formatForTyping,
   getActiveNumberFormat,
@@ -67,6 +68,22 @@ describe("plain numbers", () => {
 
   it("drops the fraction for currencies without minor units", () => {
     expect(formatPlainNumber(1234.56, western, "UGX")).toBe("1,235");
+  });
+});
+
+describe("quantities", () => {
+  it("keeps real decimals even when the shop prints whole amounts", () => {
+    setActiveNumberFormat({ ...western, places: 0 });
+    expect(formatQuantity(0.125)).toBe("0.125");
+    expect(formatQuantity(1234567.5)).toBe("1,234,567.5");
+  });
+
+  it("uses the shop separators, trims zeros and caps the places", () => {
+    setActiveNumberFormat({ ...western, thousand: ".", decimal: "," });
+    expect(formatQuantity(1234.5)).toBe("1.234,5");
+    expect(formatQuantity(12)).toBe("12");
+    expect(formatQuantity(-2.25)).toBe("-2,25");
+    expect(formatQuantity(1.23456789)).toBe("1,2346");
   });
 });
 

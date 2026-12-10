@@ -46,15 +46,14 @@ import ReceiptActions from "@/components/features/receipts/ReceiptActions";
 import GlassSelect from "@/components/ui/GlassSelect";
 import GlassDatePicker from "@/components/ui/GlassDatePicker";
 import StatCard from "@/components/ui/StatCard";
+import QueryErrorState from "@/components/common/QueryErrorState";
+import { toErrorMessage } from "@/lib/utils";
 
 export default function SalesReport() {
   const { can, canViewCosts, profile } = useAuth();
-  // Paint instantly from the persisted 500-row feed while the full report
-  // feed (5000 rows, all transaction dates) resolves in the background.
-  const { data: recentSales = [] } = useSales(500);
-  const { data: fullSales = [], isLoading: fullLoading } = useSales(5000);
-  const sales = fullSales.length > 0 ? fullSales : recentSales;
-  const isLoading = fullLoading && recentSales.length === 0;
+  const { data: fullSales = [], isLoading: fullLoading, isError: fullError, error: salesError, refetch: refetchSales } = useSales(5000);
+  const sales = fullSales;
+  const isLoading = fullLoading;
   const { data: settings } = useShopSettings();
   const { data: employees = [] } = useEmployees();
   const voidSale = useVoidSale();
@@ -476,7 +475,7 @@ export default function SalesReport() {
         <div className="relative col-span-2 md:col-span-2 flex items-center gap-1.5 md:gap-3 min-w-0">
           <div className="relative max-md:flex-1 max-md:min-w-0 md:flex-1 md:min-w-0">
             <Search className="w-3.5 h-3.5 md:w-4 md:h-4 absolute left-2 md:left-3 top-1/2 -translate-y-1/2 text-ink-mute pointer-events-none" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Number, customer, cashier" className="input input-sm pl-7 md:pl-9" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Number, customer, cashier" aria-label="Search sales by number, customer or cashier" className="input input-sm pl-7 md:pl-9" />
           </div>
           <GlassSelect
             value={cashier}
@@ -566,6 +565,13 @@ export default function SalesReport() {
       <div className="paper-card overflow-hidden">
         {isLoading ? (
           <div className="p-6 md:p-8 text-center text-ink-mute text-sm">Loading...</div>
+        ) : fullError ? (
+          <QueryErrorState
+            error={salesError}
+            onRetry={() => refetchSales()}
+            title="Sales could not be loaded"
+            className="border-0"
+          />
         ) : filtered.length === 0 ? (
           <div className="p-8 md:p-10 text-center text-ink-mute text-sm">
             <div>No transactions in this range.</div>
@@ -604,7 +610,7 @@ export default function SalesReport() {
                     {
                       onSuccess: () => toast.success("Sale voided — stock returned"),
                       onError: (e) =>
-                        toast.error(e instanceof Error ? e.message : "Void failed"),
+                        toast.error(toErrorMessage(e, "Void failed")),
                     }
                   );
                 }}
@@ -850,7 +856,7 @@ function TransactionViewer({
       setAddOpen(false);
       setPayAmount(updated.amountDue);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
+      toast.error(toErrorMessage(err, "Failed"));
     }
   };
 
@@ -861,20 +867,20 @@ function TransactionViewer({
       <div className="fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-2 sm:p-4 animate-fade-in no-print">
         <div
           className={cn(
-            "bg-white rounded-lg w-full shadow-2xl overflow-hidden flex flex-col max-h-[95dvh]",
+            "paper-card rounded-lg w-full shadow-2xl overflow-hidden flex flex-col max-h-[95dvh]",
             isInvoice ? "max-w-3xl" : "max-w-md"
           )}
         >
           <div className="p-3 sm:p-4 border-b flex items-center justify-between shrink-0">
             <div>
-              <div className="text-[10px] sm:text-[11px] uppercase tracking-widest text-gray-500">
+              <div className="text-[10px] sm:text-[11px] uppercase tracking-widest text-ink-mute">
                 {sale.voidedAt ? "Voided document" : isInvoice ? "Credit invoice" : "Sales receipt"}
               </div>
-              <div className="font-display text-base sm:text-lg font-bold text-gray-900">{sale.number}</div>
+              <div className="font-display text-base sm:text-lg font-bold text-ink">{sale.number}</div>
             </div>
-            <button
+            <button aria-label="Close" title="Close"
               onClick={onClose}
-              className="rounded-md h-8 w-8 flex items-center justify-center hover:bg-gray-100 text-gray-700"
+              className="rounded-md h-8 w-8 flex items-center justify-center hover:bg-ink/5 text-ink tap-target"
             >
               <X className="w-4 h-4" />
             </button>
@@ -915,7 +921,7 @@ function TransactionViewer({
             }
           />
           {addOpen && sale.amountDue > 0 && (
-            <div className="border-t bg-white p-3 sm:p-4 space-y-2">
+            <div className="border-t bg-card p-3 sm:p-4 space-y-2">
               <div className="flex items-center gap-2">
                 <GlassSelect
                   value={payMethod}
@@ -936,11 +942,11 @@ function TransactionViewer({
                   step="0.01"
                   value={payAmount}
                   onChange={(e) => setPayAmount(Math.max(0, Math.min(sale.amountDue, Number(e.target.value))))}
-                  className="input h-10 flex-1 text-right num text-gray-900 border-gray-300"
+                  className="input h-10 flex-1 text-right num text-ink border-gray-300"
                 />
               </div>
               <div className="flex gap-2">
-                <button onClick={() => setAddOpen(false)} className="btn btn-outline flex-1 !text-gray-900 !border-gray-300">Cancel</button>
+                <button onClick={() => setAddOpen(false)} className="btn btn-outline flex-1 !text-ink !border-gray-300">Cancel</button>
                 <button onClick={collect} disabled={addPayment.isPending} className="btn btn-primary flex-1">
                   <Wallet className="w-4 h-4" /> Confirm
                 </button>

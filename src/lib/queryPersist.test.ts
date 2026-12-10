@@ -92,15 +92,19 @@ describe("queryPersist", () => {
     expect(s.getItem("unrelated")).toBe("keep");
   });
 
-  it("persists only successful updates with data", () => {
+  it("persists only successful updates with data", async () => {
     const s = memStorage();
     const original = (globalThis as { window?: unknown }).window;
     (globalThis as { window?: unknown }).window = { localStorage: s };
+    // Writes are coalesced onto an idle callback (or a 0 ms timer), so the
+    // contract is "eventually persisted", never "persisted synchronously".
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     try {
       const qc = new QueryClient();
       const stop = persistQueryCache(qc);
 
       qc.setQueryData(["items"], [{ id: "a" }]);
+      await settle();
       expect(loadQuerySnapshot(["items"], s)).toEqual([{ id: "a" }]);
 
       // An error update that still carries data must not be persisted.
@@ -110,6 +114,7 @@ describe("queryPersist", () => {
         error: new Error("boom"),
         data: [{ id: "x" }],
       });
+      await settle();
       expect(loadQuerySnapshot(["customers"], s)).toBeNull();
 
       stop();

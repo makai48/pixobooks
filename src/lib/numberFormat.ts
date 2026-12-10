@@ -30,6 +30,7 @@ export const DEFAULT_NUMBER_FORMAT: ActiveNumberFormat = {
 };
 
 const activeNumberFormat: ActiveNumberFormat = { ...DEFAULT_NUMBER_FORMAT };
+const currencyFormatterCache = new Map<string, Intl.NumberFormat>();
 
 /**
  * Apply the saved number format app-wide.
@@ -99,6 +100,23 @@ export function formatPlainNumber(
 }
 
 /**
+ * A measured quantity (stock, points, counts).
+ *
+ * Uses the shop's separators and grouping but keeps up to `maxPlaces`
+ * decimals with trailing zeros trimmed - unlike `formatPlainNumber`, which
+ * applies the money precision and would round 0.125 kg to "0" when the shop
+ * prints whole amounts.
+ */
+export function formatQuantity(value: number, maxPlaces = 4): string {
+  const format = getActiveNumberFormat();
+  const safe = Number.isFinite(value) ? value : 0;
+  const [integerPart, fractionPart] = Math.abs(safe).toFixed(maxPlaces).split(".");
+  const grouped = groupDigits(integerPart, format.thousand, format.grouping);
+  const fraction = (fractionPart || "").replace(/0+$/, "");
+  return `${safe < 0 ? "-" : ""}${grouped}${fraction ? format.decimal + fraction : ""}`;
+}
+
+/**
  * A money amount in the shop's format.
  *
  * The currency symbol and its position still come from `Intl` — that is the
@@ -118,12 +136,18 @@ export function formatMoneyWithFormat(
   const digits = formatPlainNumber(Math.abs(safe), format, currency);
 
   try {
-    const parts = new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency,
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).formatToParts(Math.abs(safe));
+    const formatterKey = `${locale}|${currency}|${decimals}`;
+    let formatter = currencyFormatterCache.get(formatterKey);
+    if (!formatter) {
+      formatter = new Intl.NumberFormat(locale, {
+        style: "currency",
+        currency,
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      });
+      currencyFormatterCache.set(formatterKey, formatter);
+    }
+    const parts = formatter.formatToParts(Math.abs(safe));
 
     let out = "";
     let placed = false;

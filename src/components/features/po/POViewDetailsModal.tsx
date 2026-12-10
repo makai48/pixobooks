@@ -1,7 +1,9 @@
+import { useId } from "react";
 import { X, PackageCheck, ShoppingBag, AlertCircle } from "lucide-react";
 import type { PurchaseOrder } from "@/types";
 import { useShopSettings } from "@/hooks/useShopSettings";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatQuantity } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 import MoneyText from "@/components/ui/MoneyText";
 
 /**
@@ -18,6 +20,8 @@ export default function POViewDetailsModal({
   onClose: () => void;
 }) {
   const { data: settings } = useShopSettings();
+  const titleId = useId();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   const totals = po.lines.reduce(
     (acc, l) => {
@@ -44,13 +48,20 @@ export default function POViewDetailsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-4 animate-fade-in">
-      <div className="paper-card w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="paper-card w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col"
+      >
         <div className="p-5 border-b flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[11px] uppercase tracking-widest text-ink-mute">
               Purchase order details
             </div>
-            <h2 className="font-display text-xl font-bold truncate">
+            <h2 id={titleId} className="font-display text-xl font-bold truncate">
               {po.number} · {po.vendor}
             </h2>
             <div className="text-xs text-ink-mute mt-0.5">
@@ -63,7 +74,7 @@ export default function POViewDetailsModal({
               )}
             </div>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0" aria-label="Close purchase order details" title="Close">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -72,12 +83,12 @@ export default function POViewDetailsModal({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             <MiniStat
               label="Ordered qty"
-              value={totals.ordered.toLocaleString()}
+              value={formatQuantity(totals.ordered)}
               icon={ShoppingBag}
             />
             <MiniStat
               label="Received qty"
-              value={totals.received.toLocaleString()}
+              value={formatQuantity(totals.received)}
               icon={PackageCheck}
               tone={
                 totals.received === totals.ordered
@@ -101,7 +112,7 @@ export default function POViewDetailsModal({
           </div>
 
           {totals.discrepancies > 0 && po.status === "received" && (
-            <div className="paper-card p-3 flex items-center gap-2 border-warning/40 bg-warning/5 text-warning">
+            <div className="paper-card p-3 flex items-center gap-2 border-warning/40 bg-warning/5 text-warning-ink">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <div className="text-xs font-semibold">
                 {totals.discrepancies} line{totals.discrepancies === 1 ? "" : "s"}{" "}
@@ -144,12 +155,12 @@ export default function POViewDetailsModal({
                           )}
                         </td>
                         <td className="p-3 text-right num">
-                          {ordered.toLocaleString()}
+                          {formatQuantity(ordered)}
                         </td>
                         <td className="p-3 text-right num font-semibold">
                           {po.status === "draft" || po.status === "cancelled"
                             ? "—"
-                            : received.toLocaleString()}
+                            : formatQuantity(received)}
                         </td>
                         <td
                           className={cn(
@@ -163,8 +174,8 @@ export default function POViewDetailsModal({
                             : diff === 0
                             ? "0"
                             : diff > 0
-                            ? `+${diff.toLocaleString()}`
-                            : diff.toLocaleString()}
+                            ? `+${formatQuantity(diff)}`
+                            : formatQuantity(diff)}
                         </td>
                         <td className="p-3 text-right num text-ink-mute">
                           {formatCurrency(l.unitCost, settings?.currency)}
@@ -236,7 +247,7 @@ function MiniStat({
         className={cn(
           "font-display text-lg font-bold num mt-1",
           tone === "success" && "text-success",
-          tone === "warning" && "text-warning"
+          tone === "warning" && "text-warning-ink"
         )}
       >
         <MoneyText value={value} />

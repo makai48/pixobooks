@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useItems } from "@/hooks/useItems";
@@ -13,6 +13,8 @@ import GlassSelect from "@/components/ui/GlassSelect";
 import AmountInput from "@/components/ui/AmountInput";
 import MoneyText from "@/components/ui/MoneyText";
 import type { Quote, QuoteStatus, SaleLine } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 export default function QuoteModal({
   quote,
@@ -26,6 +28,8 @@ export default function QuoteModal({
   const { data: customers = [] } = useCustomers();
   const { data: settings } = useShopSettings();
   const upsert = useUpsertQuote();
+  const titleId = useId();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   const sellable = useMemo(
     () => items.filter((i) => !i.isMaterial && i.canSell !== false),
@@ -93,19 +97,26 @@ export default function QuoteModal({
       toast.success(quote ? "Quote updated" : "Quote created");
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      toast.error(toErrorMessage(err, "Save failed"));
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-ink/40 flex items-end md:items-center justify-center p-2 md:p-4 animate-fade-in">
-      <div className="paper-card w-full max-w-2xl max-h-[94dvh] md:max-h-[92vh] overflow-hidden flex flex-col">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="paper-card w-full max-w-2xl max-h-[94dvh] md:max-h-[92vh] overflow-hidden flex flex-col"
+      >
         <div className="px-2.5 md:px-5 py-2 md:py-4 border-b flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <div className="text-[9px] md:text-[11px] uppercase tracking-wide md:tracking-widest text-ink-mute truncate">
               {quote ? `Edit ${quote.number}` : "New quote"}
             </div>
-            <h2 className="font-display text-base md:text-xl font-bold leading-tight">
+            <h2 id={titleId} className="font-display text-base md:text-xl font-bold leading-tight">
               Quote builder
             </h2>
           </div>

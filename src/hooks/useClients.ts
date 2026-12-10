@@ -57,7 +57,7 @@ export function useClientAccounts(activeOnly = false) {
       if (error) throw error;
       return (data || []).map(mapClientAccount);
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -149,7 +149,7 @@ export function useClientServices(clientId?: string | null) {
       if (error) throw error;
       return (data || []).map(mapClientService);
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -397,7 +397,7 @@ export function useClientBillingPeriods(clientId?: string | null) {
       if (error) throw error;
       return (data || []).map(mapClientBillingPeriod);
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
   });
 }
 
@@ -747,7 +747,13 @@ export function useGenerateMonthlyInvoicesNow() {
     mutationFn: async (input: { period?: string } = {}) => {
       const { data, error } = await supabase.functions.invoke(
         "generate-monthly-invoices",
-        { body: { mode: "manual", period: input.period } }
+        {
+          body: {
+            mode: "manual",
+            period: input.period,
+            businessId: currentBusinessId(),
+          },
+        }
       );
 
       if (error) {

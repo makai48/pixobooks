@@ -95,7 +95,7 @@ export default function SettingsPage() {
    * re-renders (so controls added/changed by editing keep their fit).
    */
   useEffect(() => {
-    startFitControlWidths();
+    return startFitControlWidths();
   }, []);
 
   useEffect(() => {
@@ -400,7 +400,7 @@ export default function SettingsPage() {
       setLogoError(false);
       notify("Shop logo ready — save to persist");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upload failed");
+      toast.error(toErrorMessage(err, "Upload failed"));
     } finally {
       setUploading(false);
     }

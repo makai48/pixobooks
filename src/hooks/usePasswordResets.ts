@@ -39,8 +39,9 @@ export function usePasswordResetRequests() {
       if (error) throw error;
       return (data || []).map(map);
     },
-    // Poll frequently so the admin sees new requests within seconds.
-    refetchInterval: POLL.catalog,
+    // A small queue: a modest poll keeps a new request visible shortly after
+    // it is raised, without the catalog cadence this used to pay for 200 rows.
+    refetchInterval: POLL.live,
   });
 }
 
@@ -84,8 +85,10 @@ export function useCreatePasswordResetRequest() {
       }
 
       if (data?.error) throw new Error(data.error);
-      if (!data?.request) throw new Error("No request returned from server");
-      return map(data.request);
+      return {
+        email: normalized,
+        requestedAt: new Date().toISOString(),
+      } as PasswordResetRequest;
     },
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["password_reset_requests"] }),

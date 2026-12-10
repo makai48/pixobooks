@@ -30,6 +30,7 @@ import {
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { cn, formatDateTime, timeAgo } from "@/lib/utils";
 import type { PasswordResetRequest } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
 
 const TEMP_PASSWORD_HOUR_PRESETS = [12, 24, 48, 72, 168];
 
@@ -98,7 +99,7 @@ export default function PasswordResetsPage() {
       setResult(res);
       toast.success(`Approved — ${req.employeeName || req.email} unlocked.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Approval failed");
+      toast.error(toErrorMessage(err, "Approval failed"));
     } finally {
       setApprovingId(null);
     }
@@ -118,7 +119,7 @@ export default function PasswordResetsPage() {
       });
       toast.success("Request rejected");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Reject failed");
+      toast.error(toErrorMessage(err, "Reject failed"));
     }
   };
 
@@ -481,9 +482,9 @@ a new permanent password immediately after signing in.
               Share these credentials
             </h2>
           </div>
-          <button
+          <button aria-label="Close" title="Close"
             onClick={onClose}
-            className="btn btn-ghost h-9 w-9 p-0 shrink-0"
+            className="btn btn-ghost h-9 w-9 p-0 shrink-0 tap-target"
           >
             <X className="w-4 h-4" />
           </button>

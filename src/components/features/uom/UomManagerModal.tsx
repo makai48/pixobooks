@@ -35,6 +35,7 @@ import {
 import { findUomDependencies, type UomDependencyCounts } from "@/lib/uomDependencies";
 import { UNIT_CATEGORIES, type UnitConversion, type Uom, type UomCategory } from "@/types";
 import { cn, toErrorMessage } from "@/lib/utils";
+import { trapTabKey } from "@/lib/useDialogA11y";
 import "./uom-manager.css";
 
 type UnitFilter = "all" | "active" | "inactive";
@@ -90,7 +91,12 @@ export default function UomManagerModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (hasChildDialog) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      const panel = document.querySelector<HTMLElement>(".uom-window");
+      if (panel) trapTabKey(panel, event);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

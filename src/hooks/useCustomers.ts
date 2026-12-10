@@ -12,13 +12,20 @@ export function useCustomers() {
   return useQuery({
     queryKey: ["customers", businessId],
     queryFn: async () => {
-      let q = supabase.from("customers").select("*").order("name");
+      // Explicit columns: a customer avatar is a Storage URL, and the register
+      // must not grow with unrelated columns added to the table later.
+      let q = supabase
+        .from("customers")
+        .select(
+          "id, name, phone, email, notes, avatar_url, total_spent, loyalty_points, created_at",
+        )
+        .order("name");
       if (businessId) q = q.eq("business_id", businessId);
       const { data, error } = await q;
       if (error) throw error;
       return (data || []).map(mapCustomer);
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
   });
 }
 

@@ -1,7 +1,11 @@
 // Shared sale writer — single source of truth for online checkout AND
 // offline-queue replay. Pure build step + Supabase execute step.
 import { supabase } from "./supabase";
-import { computeCartCost, computeTotals } from "./pos";
+import {
+  computeCartCost,
+  computeTotals,
+  maxLoyaltyRedeemPoints,
+} from "./pos";
 import { convertQuantity, validateTransactionQty } from "./uom";
 import { mapSale } from "./mappers";
 import { toError } from "./utils";
@@ -73,8 +77,12 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
     }
   }
 
+  const effectiveLoyaltyRedeemPoints = Math.min(
+    Math.max(0, Math.trunc(Number(loyaltyRedeemPoints) || 0)),
+    maxLoyaltyRedeemPoints(lines, orderDiscountPct, settings.loyalty),
+  );
   const redeemValue = settings.loyalty.enabled
-    ? loyaltyRedeemPoints * settings.loyalty.dollarPerPoint
+    ? effectiveLoyaltyRedeemPoints * settings.loyalty.dollarPerPoint
     : 0;
 
   // `sales.customer_id` is a uuid column. A legacy slug ("cust-mtn"), a stale
@@ -124,7 +132,7 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
     );
   }
 
-  if (settings.loyalty.enabled && loyaltyRedeemPoints > 0 && !linkedCustomerId) {
+  if (settings.loyalty.enabled && effectiveLoyaltyRedeemPoints > 0 && !linkedCustomerId) {
     throw new Error(
       "Loyalty points can only be redeemed for a registered customer."
     );
@@ -184,7 +192,7 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
     amount_due: due,
     due_date: dueDate || null,
     loyalty_earned: loyaltyEarned,
-    loyalty_redeemed: loyaltyRedeemPoints,
+    loyalty_redeemed: effectiveLoyaltyRedeemPoints,
     branch_id: getActiveBranchId(),
   };
 
@@ -334,6 +342,19 @@ export async function executeSaleWrite(input: CheckoutInput): Promise<Sale> {
   // Idempotent replay: the document already exists with its payment and
   // movements; return it untouched.
   if (duplicate) {
+    const sameNumber = saleData.number === built.salePayload.number;
+    const sameTotal =
+      Math.abs(
+        Number(saleData.total ?? 0) - Number(built.salePayload.total ?? 0),
+      ) <= 0.01;
+    const sameLines =
+      JSON.stringify(saleData.lines ?? []) ===
+      JSON.stringify(built.salePayload.lines ?? []);
+    if (!sameNumber || !sameTotal || !sameLines) {
+      throw new Error(
+        "Sale document conflict: this document number belongs to a different sale",
+      );
+    }
     return mapSale(saleData);
   }
 

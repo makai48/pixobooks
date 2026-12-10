@@ -32,6 +32,7 @@ import {
   localISODate,
 } from "@/lib/utils";
 import { DEFAULT_DATE_FORMAT } from "@/lib/dateFormat";
+import { themeColor } from "@/lib/themeColor";
 import {
   DEFAULT_WEEK_START,
   resolveRange,
@@ -74,6 +75,24 @@ export default function Statistics() {
   const { data: expenses = [] } = useExpenses();
   const { data: customers = [] } = useCustomers();
   const { data: settings } = useShopSettings();
+  // Skin-bound chart inks resolved once per theme: a line and its legend
+  // swatch must be the same colour in every preset, not only in one hex.
+  const chart = useMemo(
+    () => ({
+      revenue: themeColor("--reg-magenta", "#c2185b"),
+      expenses: themeColor("--warning", "#f59e0b"),
+      success: themeColor("--success", "#16a34a"),
+      cyan: themeColor("--reg-cyan", "#0891b2"),
+      danger: themeColor("--danger", "#dc2626"),
+      accent: themeColor("--accent", "#7c3aed"),
+      mute: themeColor("--ink-mute", "#64748b"),
+    }),
+    // The token values live in the DOM, so `settings.theme` is not referenced
+    // inside the callback; it is the dependency that must re-resolve them when
+    // the skin changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [settings?.theme],
+  );
   const { data: purchaseOrders = [] } = usePurchaseOrders();
   const { data: items = [] } = useItems();
   const { data: invoices = [] } = useClientInvoices();
@@ -489,7 +508,7 @@ export default function Statistics() {
                 <LineChart
                   data={trends.revenue}
                   height={104}
-                  color="#c2185b"
+                  color={chart.revenue}
                   formatValue={money}
                   emptyLabel="No revenue in this range."
                 />
@@ -499,7 +518,7 @@ export default function Statistics() {
                 <LineChart
                   data={trends.expenses}
                   height={104}
-                  color="#f59e0b"
+                  color={chart.expenses}
                   formatValue={money}
                   emptyLabel="No expenses in this range."
                 />
@@ -553,7 +572,7 @@ export default function Statistics() {
                     value: bestMetric === "profit" ? i.profit : i.revenue,
                   }))}
                   formatValue={money}
-                  color={bestMetric === "profit" ? "#16a34a" : "#c2185b"}
+                  color={bestMetric === "profit" ? chart.success : chart.revenue}
                 />
               )}
 
@@ -726,7 +745,7 @@ export default function Statistics() {
                   value: i.revenue,
                 }))}
                 formatValue={money}
-                color="#c2185b"
+                color={chart.revenue}
               />
             </ChartCard>
 
@@ -736,7 +755,7 @@ export default function Statistics() {
                   label: p.label,
                   value: p.value,
                 }))}
-                color={showProfit ? "#16a34a" : "#c2185b"}
+                color={showProfit ? chart.success : chart.revenue}
                 formatValue={money}
               />
             </ChartCard>
@@ -745,7 +764,7 @@ export default function Statistics() {
               <BarChart
                 data={staff.slice(0, 8).map((s) => ({ label: s.name, value: s.revenue }))}
                 formatValue={money}
-                color="#0891b2"
+                color={chart.cyan}
               />
             </ChartCard>
 
@@ -763,7 +782,7 @@ export default function Statistics() {
             <ChartCard icon={Wallet} kicker={`Drawings · ${periodLabel}`} title="Admin drawings">
               <LineChart
                 data={drawings.map((p) => ({ label: p.label, value: p.value }))}
-                color="#dc2626"
+                color={chart.danger}
                 formatValue={money}
                 emptyLabel="No drawings in this period."
               />
@@ -773,7 +792,7 @@ export default function Statistics() {
               <BarChart
                 data={vendors.slice(0, 8).map((v) => ({ label: v.label, value: v.value }))}
                 formatValue={money}
-                color="#f59e0b"
+                color={chart.expenses}
               />
             </ChartCard>
 
@@ -784,7 +803,7 @@ export default function Statistics() {
                   value: c.due,
                 }))}
                 formatValue={money}
-                color="#dc2626"
+                color={chart.danger}
               />
             </ChartCard>
 
@@ -795,7 +814,7 @@ export default function Statistics() {
                   value: c.due,
                 }))}
                 formatValue={money}
-                color="#7c3aed"
+                color={chart.accent}
               />
             </ChartCard>
 
@@ -806,7 +825,7 @@ export default function Statistics() {
                   value: c.due,
                 }))}
                 formatValue={money}
-                color="#b91c1c"
+                color={chart.danger}
                 emptyLabel="No debts older than 60 days."
               />
             </ChartCard>
@@ -819,7 +838,7 @@ export default function Statistics() {
               <BarChart
                 data={ageing.map((b) => ({ label: b.label, value: b.value }))}
                 formatValue={money}
-                color="#64748b"
+                color={chart.mute}
                 emptyLabel="No open client invoices."
               />
             </ChartCard>

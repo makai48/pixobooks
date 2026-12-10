@@ -90,13 +90,21 @@ import SharedField from "@/components/common/Field";
 import { canAddUser, getPlanLimits } from "@/lib/billing";
 import { upgradeToast } from "@/components/billing/UpgradePrompt";
 import type { LucideIcon } from "lucide-react";
+import { toErrorMessage } from "@/lib/utils";
 import "./employees.css";
 
 type TabKey = "profile" | "payroll" | "attendance" | "permissions";
 
 export default function Employees() {
   const { profile, can, isAppAdmin } = useAuth();
-  const { data: employees = [], isLoading } = useEmployees();
+  const canReadPrivate =
+    can("employees.manage") ||
+    can("users.permissions") ||
+    can("payroll.view") ||
+    can("payroll.run");
+  const { data: employees = [], isLoading } = useEmployees({
+    includePrivate: canReadPrivate,
+  });
   const { data: settings } = useShopSettings();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = employees.find((e) => e.id === selectedId) || employees[0];
@@ -215,7 +223,7 @@ export default function Employees() {
       });
       toast.success(`Allowance posted for ${award.employeeName}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Approve failed");
+      toast.error(toErrorMessage(err, "Approve failed"));
     }
   };
 
@@ -231,7 +239,7 @@ export default function Employees() {
       });
       toast.success("Dismissed — will not be suggested again for this period");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Dismiss failed");
+      toast.error(toErrorMessage(err, "Dismiss failed"));
     }
   };
 
@@ -283,7 +291,7 @@ export default function Employees() {
         `Evaluated ${info.label}: ${created} posted, ${queued} awaiting approval`
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Evaluation failed");
+      toast.error(toErrorMessage(err, "Evaluation failed"));
     } finally {
       setEvaluatingTxn(false);
     }
@@ -316,7 +324,7 @@ export default function Employees() {
           setSelectedId(null);
           setMobileRosterOpen(true);
         },
-        onError: (err) => toast.error(err instanceof Error ? err.message : "Delete failed"),
+        onError: (err) => toast.error(toErrorMessage(err, "Delete failed")),
       }
     );
   };
@@ -768,7 +776,7 @@ function InviteEmployeeModal({ onClose }: { onClose: () => void }) {
         toast.success(`Account created — share the temp password with ${r.email}`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Invite failed");
+      toast.error(toErrorMessage(err, "Invite failed"));
     }
   };
 
@@ -784,7 +792,7 @@ function InviteEmployeeModal({ onClose }: { onClose: () => void }) {
               {result ? "Share these credentials" : "Invite new team member"}
             </h2>
           </div>
-          <button onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0 tap-target">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -1278,7 +1286,7 @@ function SentInvitesModal({
           );
         },
         onError: (err) =>
-          toast.error(err instanceof Error ? err.message : "Resend failed"),
+          toast.error(toErrorMessage(err, "Resend failed")),
       }
     );
   };
@@ -1305,7 +1313,7 @@ function SentInvitesModal({
           if (resent?.userId === e.id) setResent(null);
         },
         onError: (err) =>
-          toast.error(err instanceof Error ? err.message : "Revoke failed"),
+          toast.error(toErrorMessage(err, "Revoke failed")),
       }
     );
   };
@@ -1325,7 +1333,7 @@ function SentInvitesModal({
               {invited.length} invite{invited.length === 1 ? "" : "s"}
             </p>
           </div>
-          <button onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0 tap-target">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -1608,7 +1616,7 @@ function ProfileTab({ employee, onDelete, canDelete }: { employee: Employee; onD
       const url = await processImageFile(file, "avatars");
       setForm((f) => ({ ...f, avatarUrl: url }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upload failed");
+      toast.error(toErrorMessage(err, "Upload failed"));
     } finally { setUploading(false); }
   };
 
@@ -1656,7 +1664,7 @@ function ProfileTab({ employee, onDelete, canDelete }: { employee: Employee; onD
           }
         },
         onError: (err) =>
-          toast.error(err instanceof Error ? err.message : "Save failed"),
+          toast.error(toErrorMessage(err, "Save failed")),
       }
     );
   };
@@ -1832,7 +1840,7 @@ function PayrollTab({ employee }: { employee: Employee }) {
           }
         },
         onError: (err) =>
-          toast.error(err instanceof Error ? err.message : "Save failed"),
+          toast.error(toErrorMessage(err, "Save failed")),
       }
     );
   };
@@ -2036,7 +2044,7 @@ function AttendanceTab({ employee }: { employee: Employee }) {
     const iso = currentDate.toISOString().slice(0, 10);
     upsert.mutate(
       { employeeId: employee.id, employeeName: employee.name, date: iso, status: next },
-      { onError: (e) => toast.error(e instanceof Error ? e.message : "Failed") }
+      { onError: (e) => toast.error(toErrorMessage(e, "Failed")) }
     );
   };
 
@@ -2121,7 +2129,7 @@ function AttendanceTab({ employee }: { employee: Employee }) {
                         : `${count} day${count === 1 ? "" : "s"} auto-validated from sales`
                     ),
                   onError: (err) =>
-                    toast.error(err instanceof Error ? err.message : "Validation failed"),
+                    toast.error(toErrorMessage(err, "Validation failed")),
                 }
               );
             }}
@@ -2235,12 +2243,12 @@ function PermissionsTab({ employee }: { employee: Employee }) {
                 }
               },
               onError: (err) =>
-                toast.error(err instanceof Error ? err.message : "Role save failed"),
+                toast.error(toErrorMessage(err, "Role save failed")),
             }
           );
         },
         onError: (err) =>
-          toast.error(err instanceof Error ? err.message : "Save failed"),
+          toast.error(toErrorMessage(err, "Save failed")),
       }
     );
   };
@@ -2395,11 +2403,11 @@ function SelfPhotoButton({
         {
           onSuccess: () => toast.success("Photo updated"),
           onError: (err) =>
-            toast.error(err instanceof Error ? err.message : "Upload failed"),
+            toast.error(toErrorMessage(err, "Upload failed")),
         }
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upload failed");
+      toast.error(toErrorMessage(err, "Upload failed"));
     } finally {
       setBusy(false);
     }
@@ -2457,7 +2465,7 @@ function AvatarsModal({
               {withPhoto.length} of {employees.length} with a photo
             </p>
           </div>
-          <button onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0 tap-target">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>

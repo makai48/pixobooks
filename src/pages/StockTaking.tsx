@@ -13,7 +13,7 @@ import {
 } from "@/hooks/useStockAdjustments";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
-import { cn, download, formatCurrency, formatDate, formatMoney, localISODate, todayISO, toErrorMessage } from "@/lib/utils";
+import { cn, download, formatCurrency, formatDate, formatMoney, localISODate, todayISO, toErrorMessage, formatQuantity } from "@/lib/utils";
 import { formatMonthByPreference } from "@/lib/dateFormat";
 import {
   buildWorksheetRows,
@@ -50,7 +50,7 @@ const MOVEMENT_TONE: Record<StockMovementSourceType, string> = {
   sale: "bg-cyan-reg/10 text-cyan-reg border-cyan-reg/30",
   sale_void: "bg-danger/10 text-danger border-danger/30",
   po_receipt: "bg-success/10 text-success border-success/30",
-  po_return: "bg-warning/10 text-warning border-warning/30",
+  po_return: "bg-warning/10 text-warning-ink border-warning/30",
   adjustment: "bg-yellow-reg/10 text-yellow-reg border-yellow-reg/30",
   stocktake: "bg-magenta-reg/10 text-magenta-reg border-magenta-reg/30",
   opening: "bg-ink/5 text-ink-soft border-line",
@@ -814,12 +814,12 @@ export default function StockTaking() {
                           {r.item.itemType}
                         </span>
                       </td>
-                      <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs whitespace-nowrap hidden md:table-cell">{r.opening.toLocaleString()}</td>
+                      <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs whitespace-nowrap hidden md:table-cell">{formatQuantity(r.opening)}</td>
                       <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs text-success whitespace-nowrap hidden md:table-cell">
-                        {r.received > 0 ? `+${r.received.toLocaleString()}` : "\u2014"}
+                        {r.received > 0 ? `+${formatQuantity(r.received)}` : "\u2014"}
                       </td>
                       <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs text-danger whitespace-nowrap hidden md:table-cell">
-                        {r.sold > 0 ? `-${r.sold.toLocaleString()}` : "\u2014"}
+                        {r.sold > 0 ? `-${formatQuantity(r.sold)}` : "\u2014"}
                       </td>
                       <td
                         className={cn(
@@ -828,10 +828,10 @@ export default function StockTaking() {
                           net < 0 && "text-danger"
                         )}
                       >
-                        {net === 0 ? "\u2014" : (net > 0 ? "+" : "") + net.toLocaleString()}
+                        {net === 0 ? "\u2014" : (net > 0 ? "+" : "") + formatQuantity(net)}
                       </td>
                       <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs font-semibold whitespace-nowrap">
-                        {r.closing.toLocaleString()}
+                        {formatQuantity(r.closing)}
                       </td>
                       <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs whitespace-nowrap hidden lg:table-cell">
                         {formatCurrency(r.item.cost, currency)}
@@ -973,7 +973,7 @@ export default function StockTaking() {
                           </td>
                           <td className={cn("p-2 text-right num font-bold", m.qtyBase >= 0 ? "text-success" : "text-danger")}>
                             {m.qtyBase > 0 ? "+" : ""}
-                            {m.qtyBase.toLocaleString()}
+                            {formatQuantity(m.qtyBase)}
                           </td>
                           <td className="p-2 truncate max-w-[240px] text-ink-mute">{m.reason || "—"}</td>
                           <td className="p-2 pr-3 text-ink-mute truncate max-w-[120px]">
@@ -1002,7 +1002,7 @@ export default function StockTaking() {
                       </span>
                       <span className={cn("num font-bold shrink-0", m.qtyBase >= 0 ? "text-success" : "text-danger")}>
                         {m.qtyBase > 0 ? "+" : ""}
-                        {m.qtyBase.toLocaleString()}
+                        {formatQuantity(m.qtyBase)}
                       </span>
                     </div>
                   ))}
@@ -1252,7 +1252,7 @@ function WorksheetUploadModal({
             </div>
             <h2 className="font-display text-base sm:text-lg font-bold">Upload counted sheet</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-8 w-8 p-0" disabled={applying}>
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-8 w-8 p-0 tap-target" disabled={applying}>
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -1452,7 +1452,7 @@ function StockAdjustModal({
               Current: {item.stock} {item.baseUnit}
             </div>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-8 w-8 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-8 w-8 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>

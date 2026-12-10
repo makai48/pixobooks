@@ -4,7 +4,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 const PREFIX = "pixobooks:qcache:";
-const VERSION = 1;
+const VERSION = 2;
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Per-snapshot ceiling. Large enough to hold the default 500-row sales /
  *  expense / purchase feeds, small enough to leave room in the ~5 MB
@@ -34,7 +34,6 @@ const PERSISTED_BASE_KEYS = [
   "unit_conversions",
   "uom_categories",
   "suppliers",
-  "employees",
   // Transactional feeds (instant first paint)
   "sales",
   "expenses",
@@ -155,7 +154,16 @@ export function seedQueryClient(qc: QueryClient, storage?: StorageLike | null): 
     }
     for (const k of keys) {
       const data = decodeSnapshot(store.getItem(k));
-      if (data === null) continue;
+      if (data === null) {
+        // Remove expired, corrupt, and pre-v2 snapshots. In particular, v1
+        // employee snapshots could contain private profile fields.
+        try {
+          store.removeItem(k);
+        } catch {
+          // storage may be read-only; simply skip the stale snapshot
+        }
+        continue;
+      }
       try {
         const queryKey = JSON.parse(k.slice(PREFIX.length)) as unknown[];
         qc.setQueryData(queryKey, data);
@@ -199,13 +207,70 @@ export function clearPersistedSnapshots(storage?: StorageLike | null): number {
 
 /** Subscribe to cache updates and persist whitelisted successes. */
 export function persistQueryCache(qc: QueryClient): () => void {
-  return qc.getQueryCache().subscribe((event) => {
+  const pending = new Map<string, { queryKey: unknown; data: unknown }>();
+  let idleHandle: number | null = null;
+  let timeoutHandle: number | null = null;
+
+  const flush = () => {
+    idleHandle = null;
+    timeoutHandle = null;
+    for (const entry of pending.values()) {
+      saveQuerySnapshot(entry.queryKey, entry.data);
+    }
+    pending.clear();
+  };
+
+  const schedule = () => {
+    if (idleHandle !== null || timeoutHandle !== null) return;
+    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+      idleHandle = window.requestIdleCallback(flush, { timeout: 1000 });
+    } else {
+      timeoutHandle = setTimeout(flush, 0) as unknown as number;
+    }
+  };
+
+  const unsubscribe = qc.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const action = event.action as { type?: string } | undefined;
     if (action?.type !== "success") return;
     const queryKey = event.query.queryKey;
     const data = event.query.state.data;
     if (data === undefined) return;
-    saveQuerySnapshot(queryKey, data);
+    const key = persistedKey(queryKey);
+    if (!key) return;
+    pending.set(key, { queryKey, data });
+    schedule();
   });
+
+  // A coalesced write must still land before the tab goes away, otherwise the
+  // "instant first paint" the cache exists for is lost on a normal close.
+  const flushNow = () => {
+    if (typeof window !== "undefined" && idleHandle !== null && "cancelIdleCallback" in window) {
+      window.cancelIdleCallback(idleHandle);
+    }
+    if (timeoutHandle !== null) clearTimeout(timeoutHandle);
+    flush();
+  };
+  const onHide = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") return;
+    flushNow();
+  };
+  const canListen =
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function" &&
+    typeof document !== "undefined" &&
+    typeof document.addEventListener === "function";
+  if (canListen) {
+    window.addEventListener("pagehide", flushNow);
+    document.addEventListener("visibilitychange", onHide);
+  }
+
+  return () => {
+    unsubscribe();
+    if (canListen) {
+      window.removeEventListener("pagehide", flushNow);
+      document.removeEventListener("visibilitychange", onHide);
+    }
+    flushNow();
+  };
 }

@@ -25,7 +25,7 @@ serve(async (req: Request) => {
 
     const admin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+      readApiKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", "SUPABASE_SECRET_KEY"),
     );
 
     // Validate the email is a registered employee
@@ -40,12 +40,9 @@ serve(async (req: Request) => {
       return json({ error: "Server: " + empErr.message }, 500);
     }
 
-    if (!emp) {
-      return json({
-        error:
-          "That email is not registered as an employee. Ask the shop admin to invite you first.",
-      }, 404);
-    }
+    // Always return the same response. The anonymous endpoint must not reveal
+    // whether an email belongs to a workspace.
+    if (!emp) return json({ success: true }, 200);
 
     // Prevent flooding the admin: if there is already a pending request in the
     // last 10 minutes for this email, just reuse it instead of piling more up.
@@ -59,7 +56,7 @@ serve(async (req: Request) => {
       .maybeSingle();
 
     if (existing) {
-      return json({ success: true, request: existing, deduped: true }, 200);
+      return json({ success: true }, 200);
     }
 
     const { data, error } = await admin
@@ -78,7 +75,8 @@ serve(async (req: Request) => {
       return json({ error: "Server: " + error.message }, 500);
     }
 
-    return json({ success: true, request: data }, 200);
+    void data;
+    return json({ success: true }, 200);
   } catch (err) {
     console.error("request-password-reset fatal:", err);
     return json({ error: err instanceof Error ? err.message : "Server error" }, 500);
@@ -90,4 +88,20 @@ function json(payload: unknown, status = 200) {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
+}
+
+function readApiKey(legacyName: string, pluralName: string, singularName: string): string {
+  const legacy = Deno.env.get(legacyName);
+  if (legacy) return legacy;
+  const plural = Deno.env.get(pluralName);
+  if (plural) {
+    try {
+      const parsed = JSON.parse(plural);
+      const value = parsed?.default ?? Object.values(parsed ?? {})[0];
+      if (typeof value === "string" && value) return value;
+    } catch {
+      // Fall through.
+    }
+  }
+  return Deno.env.get(singularName) ?? "";
 }

@@ -13,6 +13,7 @@
 // deployments that have not applied that migration yet — and it is preceded by
 // a repair, because the same corrupt row is what breaks GoTrue's load.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
+import { canManageMember } from "../_shared/authorization.ts";
 
 // CORS inlined (not imported from `../_shared/cors.ts`) so this file can be
 // pasted as a single file into the Supabase Dashboard editor.
@@ -79,6 +80,10 @@ Deno.serve(async (req) => {
     }
 
     const admin = createClient(supabaseUrl, serviceKey);
+    const authorization = await canManageMember(admin, user.id, userId);
+    if (!authorization.allowed) {
+      return json({ error: "You cannot delete this employee" }, 403);
+    }
 
     // Delete the auth user FIRST. If this fails we must not have already
     // removed the profile — that is what used to leave an unreachable

@@ -23,6 +23,8 @@ import MoneyText from "@/components/ui/MoneyText";
 import StatCard from "@/components/ui/StatCard";
 import type { POStatus, PurchaseOrder } from "@/types";
 import { cn, formatCurrency, formatDate, formatMoney } from "@/lib/utils";
+import QueryErrorState from "@/components/common/QueryErrorState";
+import { toErrorMessage } from "@/lib/utils";
 
 const STATUS_COLORS: Record<POStatus, string> = {
   draft: "bg-ink/5 text-ink-soft",
@@ -46,7 +48,7 @@ export default function PurchaseOrders() {
   // Admins retain FULL CRUD across every PO regardless of status; other
   // roles keep the existing status-gated workflow.
   const canEditAnyPO = isAdminUser || can("po.manage");
-  const { data: pos = [], isLoading } = usePurchaseOrders();
+  const { data: pos = [], isLoading, isError, error, refetch } = usePurchaseOrders();
   const { data: settings } = useShopSettings();
   const del = useDeletePO();
 
@@ -95,7 +97,7 @@ export default function PurchaseOrders() {
       onSuccess: () => toast.success("Deleted"),
       onError: (e) =>
         toast.error(
-          e instanceof Error ? e.message : "Only admins can delete purchase orders"
+          toErrorMessage(e, "Only admins can delete purchase orders")
         ),
     });
 
@@ -191,6 +193,12 @@ export default function PurchaseOrders() {
 
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
+      ) : isError ? (
+        <QueryErrorState
+          error={error}
+          onRetry={() => refetch()}
+          title="Purchase orders could not be loaded"
+        />
       ) : filtered.length === 0 ? (
         <div className="paper-card p-8 md:p-12 text-center">
           <ShoppingBag className="w-8 h-8 md:w-10 md:h-10 text-ink-mute mx-auto" />

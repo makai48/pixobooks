@@ -18,6 +18,7 @@ import { cn, formatCurrency, toErrorMessage, uid } from "@/lib/utils";
 import { currencyByCode } from "@/lib/referenceData";
 import { itemHint } from "@/lib/businessClues";
 import { processImageFile } from "@/lib/imageUpload";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 import SearchableSelect from "./SearchableSelect";
 import SupplierModal from "@/components/features/suppliers/SupplierModal";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
@@ -206,6 +207,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
   const { data: uoms = [] } = useUoms();
   const { data: suppliersRegister = [], refetch: refetchSuppliers } = useSuppliers();
   const upsert = useUpsertItem();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   const source = item || cloneFrom;
 
@@ -913,12 +915,17 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
     <div className="im">
       <div className="im-backdrop">
         <div
-          aria-labelledby="modalHeading"
+          ref={panelRef}
+          aria-labelledby="item-modal-title"
           aria-modal="true"
           className="modal-window"
           role="dialog"
+          tabIndex={-1}
         >
           <span className="ios-sheet-handle" />
+          <h2 id="item-modal-title" className="sr-only">
+            {item ? "Edit item" : "New item"}
+          </h2>
 
           <header className="modal-head">
             <div className="modal-head-left">
@@ -1889,7 +1896,12 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
         />
       )}
 
-      <div className={cn("ios-toast", toastState.show && "toast-show")} id="toastMessage">
+      <div
+        className={cn("ios-toast", toastState.show && "toast-show")}
+        id="toastMessage"
+        role="status"
+        aria-live="polite"
+      >
         <span style={{ color: toastState.tone, fontWeight: 700 }}>●</span>
         <span id="toastText">{toastState.message}</span>
       </div>
@@ -1911,6 +1923,7 @@ function DuplicatePromptModal({
   const [newSuffix, setNewSuffix] = useState("");
   const [origSuffix, setOrigSuffix] = useState("");
   const [renameOriginal, setRenameOriginal] = useState(false);
+  const panelRef = useDialogA11y<HTMLDivElement>(onCancel);
 
   const confirm = () => {
     if (pending || !newSuffix.trim()) return;
@@ -1924,10 +1937,12 @@ function DuplicatePromptModal({
     <div className="im">
       <div className="im-stack">
         <div
+          ref={panelRef}
           aria-labelledby="dupHeading"
           aria-modal="true"
           className="modal-window im-dialog"
           role="dialog"
+          tabIndex={-1}
         >
         <span className="ios-sheet-handle" />
         <header className="modal-head">
@@ -2058,6 +2073,7 @@ function CloneSetupModal({
   const [sku, setSku] = useState(() => nextFreeSku(source.sku, items));
   const [barcode, setBarcode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const panelRef = useDialogA11y<HTMLDivElement>(onCancel);
 
   const norm = (s: string | null | undefined) => (s || "").trim().toLowerCase();
 
@@ -2097,10 +2113,12 @@ function CloneSetupModal({
     <div className="im">
       <div className="im-stack">
         <div
+          ref={panelRef}
           aria-labelledby="cloneHeading"
           aria-modal="true"
           className="modal-window im-dialog"
           role="dialog"
+          tabIndex={-1}
         >
           <span className="ios-sheet-handle" />
           <header className="modal-head">

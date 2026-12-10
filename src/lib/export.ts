@@ -40,6 +40,32 @@ export const EXPORT_CATEGORIES: {
   { key: "audit", label: "Audit log", description: "Admin-visible audit trail (who did what, when)." },
   ];
 
+const EMPLOYEE_DIRECTORY_COLUMNS = [
+  "id",
+  "email",
+  "username",
+  "display_name",
+  "full_name",
+  "role",
+  "permissions",
+  "active",
+  "branch_id",
+  "avatar_url",
+  "hire_date",
+  "notes",
+  "created_at",
+  "approval_status",
+  "approval_requested_at",
+  "approved_at",
+  "approved_by",
+  "approved_by_name",
+  "must_change_password",
+  "temp_password_expires_at",
+  "invited_by",
+  "invited_by_name",
+  "invited_at",
+].join(",");
+
 async function urlToBase64(url: string | null | undefined): Promise<string | null> {
   if (!url) return null;
   if (url.startsWith("data:")) return url;
@@ -76,7 +102,8 @@ async function inlineImages<T extends Record<string, unknown>>(
 
 async function tableRows(table: string, order: string) {
   const businessId = currentBusinessId();
-  let q = supabase.from(table).select("*").order(order);
+  const columns = table === "user_profiles" ? EMPLOYEE_DIRECTORY_COLUMNS : "*";
+  let q = supabase.from(table).select(columns).order(order);
   if (businessId) {
     if (table === "user_profiles") {
       const { data: members, error: memErr } = await supabase
@@ -98,7 +125,7 @@ async function tableRows(table: string, order: string) {
     if (isMissingBillingTable(error)) return [];
     throw error;
   }
-  return data || [];
+  return (data || []) as unknown as Record<string, unknown>[];
 }
 
 export async function buildExport(category: ExportCategory): Promise<Record<string, unknown>> {
@@ -186,7 +213,27 @@ export async function buildExport(category: ExportCategory): Promise<Record<stri
     }
     case "employees": {
       const rows = await tableRows("user_profiles", "username");
-      const withImages = await inlineImages(rows as Record<string, unknown>[], ["avatar_url"]);
+      const businessId = currentBusinessId();
+      let privateById = new Map<string, Record<string, unknown>>();
+      if (businessId) {
+        const { data: privateRows, error: privateError } = await supabase.rpc(
+          "employee_private_profiles",
+          { p_business_id: businessId, p_user_id: null },
+        );
+        if (privateError) throw privateError;
+        const privateRecords =
+          (privateRows as unknown as Record<string, unknown>[] | null) || [];
+        privateById = new Map(
+          privateRecords
+            .filter((row) => typeof row?.id === "string")
+            .map((row) => [String(row.id), row]),
+        );
+      }
+      const withPrivate = (rows as Record<string, unknown>[]).map((row) => ({
+        ...row,
+        ...(privateById.get(String(row.id)) || {}),
+      }));
+      const withImages = await inlineImages(withPrivate, ["avatar_url"]);
       const attendance = (await tableRows("attendance", "date")) as Record<string, unknown>[];
       return {
         exportedAt: new Date().toISOString(),

@@ -27,6 +27,7 @@ import AuthHighlights from "@/components/auth/AuthHighlights";
 import AuthField from "@/components/auth/AuthField";
 import AuthModal from "@/components/auth/AuthModal";
 import { cn } from "@/lib/utils";
+import { toErrorMessage } from "@/lib/utils";
 import "@/styles/auth.css";
 
 type Blocked =
@@ -98,7 +99,9 @@ export default function Login() {
 
       const { data: prof, error: profErr } = await supabase
         .from("user_profiles")
-        .select("*")
+        .select(
+          "id,email,username,display_name,full_name,role,permissions,active,branch_id,avatar_url,hire_date,notes,created_at,approval_status,approval_requested_at,approved_at,approved_by,approved_by_name,must_change_password,temp_password_expires_at,invited_by,invited_by_name,invited_at",
+        )
         .eq("id", signedUser.id)
         .maybeSingle();
 
@@ -147,10 +150,10 @@ export default function Login() {
             stop({
               type: "request_failed",
               email: prof.email,
-              message:
-                err instanceof Error
-                  ? err.message
-                  : "Your approval request could not be submitted.",
+              message: toErrorMessage(
+                err,
+                "Your approval request could not be submitted.",
+              ),
             });
             return;
           }
@@ -532,7 +535,7 @@ function ForgotPasswordModal({ onClose }: { onClose: () => void }) {
       const rec = await create.mutateAsync(email.trim());
       setSent(rec.email);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Request failed");
+      toast.error(toErrorMessage(err, "Request failed"));
     } finally {
       setLoading(false);
     }

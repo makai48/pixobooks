@@ -2,9 +2,6 @@ import { supabase } from "./supabase";
 
 const BUCKET = "shop-images";
 
-// 100KB threshold for embedded base64; larger goes to Storage
-const BASE64_INLINE_LIMIT = 100 * 1024;
-
 /** Storage folders mirror entity types so images stay organized per domain. */
 export type ImageFolder = "logos" | "items" | "avatars" | "customers" | "suppliers";
 
@@ -40,8 +37,11 @@ export async function fileToBase64(file: File): Promise<string> {
 }
 
 /**
- * Smart handler: small images → base64 inline, larger → uploaded to Storage.
- * Users can also paste a URL or base64 directly.
+ * Smart handler: the file always lands in Storage and the row holds its public
+ * URL. Small images used to be base64-inlined into the row, which meant every
+ * list fetch re-downloaded the bytes for every item and customer — a catalog
+ * of thumbnails dwarfed the rest of the payload. `fileToBase64` stays available
+ * for callers that genuinely need an inline value.
  */
 export async function processImageFile(
   file: File,
@@ -52,9 +52,6 @@ export async function processImageFile(
   }
   if (file.size > 5 * 1024 * 1024) {
     throw new Error("Image must be under 5MB");
-  }
-  if (file.size < BASE64_INLINE_LIMIT) {
-    return fileToBase64(file);
   }
   return uploadImage(file, folder);
 }

@@ -17,16 +17,17 @@ import {
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
 import { useAdjustLoyalty } from "@/hooks/useLoyalty";
-import { cn, formatCurrency, formatDate, formatMoney } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatMoney, formatQuantity } from "@/lib/utils";
 import type { Customer } from "@/types";
 import CustomerModal from "@/components/features/customers/CustomerModal";
 import LoyaltyDialog from "@/components/features/customers/LoyaltyDialog";
 import StatCard from "@/components/ui/StatCard";
+import QueryErrorState from "@/components/common/QueryErrorState";
 import "./customers.css";
 
 export default function Customers() {
   const { can, profile } = useAuth();
-  const { data: customers = [], isLoading } = useCustomers();
+  const { data: customers = [], isLoading, isError, error, refetch } = useCustomers();
   const { data: settings } = useShopSettings();
   const del = useDeleteCustomer();
   const adjust = useAdjustLoyalty();
@@ -83,7 +84,7 @@ export default function Customers() {
         />
         <StatCard
           label="Loyalty outstanding"
-          value={totals.points.toLocaleString()}
+          value={formatQuantity(totals.points)}
         />
       </div>
 
@@ -94,6 +95,7 @@ export default function Customers() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search name, email or phone"
+            aria-label="Search customers by name, email or phone"
             className="input input-sm pl-7 md:pl-9"
           />
         </div>
@@ -127,6 +129,13 @@ export default function Customers() {
       <div className="paper-card overflow-hidden">
         {isLoading ? (
           <div className="p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
+        ) : isError ? (
+          <QueryErrorState
+            error={error}
+            onRetry={() => refetch()}
+            title="Customers could not be loaded"
+            className="border-0"
+          />
         ) : filtered.length === 0 ? (
           <div className="p-8 md:p-12 text-center text-ink-mute">
             <Users className="w-8 h-8 mx-auto text-ink-mute" />

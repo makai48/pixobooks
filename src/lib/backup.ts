@@ -1,5 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { buildExport, EXPORT_CATEGORIES, type ExportCategory } from "@/lib/export";
+import { currentBusinessId } from "@/lib/tenant";
+import { toErrorMessage } from "@/lib/utils";
 
 /**
  * Full off-site backup: builds every export category and uploads a single
@@ -7,6 +9,10 @@ import { buildExport, EXPORT_CATEGORIES, type ExportCategory } from "@/lib/expor
  * Call from Settings → Data or a nightly cron/edge function.
  */
 export async function backupAllToStorage(): Promise<{ path: string; bytes: number }> {
+  const businessId = currentBusinessId();
+  if (!businessId) {
+    throw new Error("Select a business before creating a backup.");
+  }
   // Derived from the category list so a newly added dataset can never be
   // silently left out of the off-site backup.
   const cats: ExportCategory[] = EXPORT_CATEGORIES.map((c) => c.key);
@@ -20,7 +26,7 @@ export async function backupAllToStorage(): Promise<{ path: string; bytes: numbe
       (payload.categories as Record<string, unknown>)[c] = await buildExport(c);
     } catch (e) {
       (payload.categories as Record<string, unknown>)[c] = {
-        error: e instanceof Error ? e.message : "export failed",
+        error: toErrorMessage(e, "export failed"),
       };
     }
   }
@@ -29,7 +35,7 @@ export async function backupAllToStorage(): Promise<{ path: string; bytes: numbe
   // (Collisions turn the upload into an UPDATE, which needs a separate
   // storage policy — see supabase/migrations/*_backups*.sql.)
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const path = `pixobooks-full-${stamp}.json`;
+  const path = `${businessId}/pixobooks-full-${stamp}.json`;
   const { error } = await supabase.storage
     .from("backups")
     .upload(path, new Blob([body], { type: "application/json" }), { upsert: false });

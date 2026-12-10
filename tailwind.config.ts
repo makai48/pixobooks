@@ -34,7 +34,10 @@ const config: Config = {
           reg: "hsl(var(--reg-yellow))",
         },
         success: "hsl(var(--success))",
-        warning: "hsl(var(--warning))",
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          ink: "hsl(var(--warning-ink))",
+        },
         danger: "hsl(var(--danger))",
         accent: "hsl(var(--accent))",
         brand: {

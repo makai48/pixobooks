@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Edit3, Plus, Trash2, X } from "lucide-react";
@@ -6,6 +6,8 @@ import { supabase } from "@/lib/supabase";
 import { useUpdateShopSettings } from "@/hooks/useShopSettings";
 import { PROTECTED_EXPENSE_CATEGORIES } from "@/types";
 import { cn } from "@/lib/utils";
+import { toErrorMessage } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 /**
  * CRUD for the expense categories.
@@ -36,6 +38,8 @@ export default function ExpenseCategoryManagerModal({
   const [renameFrom, setRenameFrom] = useState<string | null>(null);
   const [renameTo, setRenameTo] = useState("");
   const [busy, setBusy] = useState(false);
+  const titleId = useId();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   const isProtected = (c: string) => PROTECTED_EXPENSE_CATEGORIES.includes(c);
 
@@ -73,7 +77,7 @@ export default function ExpenseCategoryManagerModal({
       qc.invalidateQueries({ queryKey: ["expenses"] });
       toast.success(`Renamed to "${to}"`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Rename failed");
+      toast.error(toErrorMessage(err, "Rename failed"));
     } finally {
       setBusy(false);
     }
@@ -99,7 +103,7 @@ export default function ExpenseCategoryManagerModal({
       qc.invalidateQueries({ queryKey: ["expenses"] });
       toast.success(`Deleted "${name}" · existing expenses moved to General`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Delete failed");
+      toast.error(toErrorMessage(err, "Delete failed"));
     } finally {
       setBusy(false);
     }
@@ -117,22 +121,29 @@ export default function ExpenseCategoryManagerModal({
           toast.success("Categories saved");
           onClose();
         },
-        onError: (e) => toast.error(e instanceof Error ? e.message : "Save failed"),
+        onError: (e) => toast.error(toErrorMessage(e, "Save failed")),
       }
     );
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-2 sm:p-4 animate-fade-in">
-      <div className="paper-card w-full max-w-md max-h-[95dvh] flex flex-col overflow-hidden">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="paper-card w-full max-w-md max-h-[95dvh] flex flex-col overflow-hidden"
+      >
         <div className="p-3 sm:p-4 border-b flex items-center justify-between shrink-0">
           <div>
             <div className="text-[10px] sm:text-[11px] uppercase tracking-widest text-ink-mute">
               Expense ledger
             </div>
-            <h2 className="font-display text-base sm:text-lg font-bold">Manage categories</h2>
+            <h2 id={titleId} className="font-display text-base sm:text-lg font-bold">Manage categories</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-8 w-8 p-0">
+          <button onClick={onClose} className="btn btn-ghost h-8 w-8 p-0" aria-label="Close categories" title="Close">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -142,6 +153,7 @@ export default function ExpenseCategoryManagerModal({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="New category name"
+              aria-label="New expense category name"
               className="input flex-1"
               onKeyDown={(e) => e.key === "Enter" && add()}
             />

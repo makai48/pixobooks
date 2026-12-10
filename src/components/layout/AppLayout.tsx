@@ -1,5 +1,5 @@
 import { Outlet } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
 import MobileBottomNav from "./MobileBottomNav";
@@ -82,23 +82,40 @@ export default function AppLayout() {
   const { data: shopSettings } = useShopSettings({
     enabled: activeBusiness !== "none",
   });
-  setActiveDateFormat(shopSettings?.dateFormat ?? DEFAULT_DATE_FORMAT);
   // The saved number format is app-wide too: money printed anywhere in the
   // workspace uses the shop's separators, precision and digit grouping — the
   // same values the Settings preview shows.
-  setActiveNumberFormat({
-    thousand: shopSettings?.thousandSeparator,
-    decimal: shopSettings?.decimalSeparator,
-    places: shopSettings?.decimalPlaces,
-    grouping: shopSettings?.digitGrouping,
-    currency: shopSettings?.currency,
-  });
   // And so is the person register: every row that snapshots a person's name
   // (sales, expenses, attendance, stock) is read through one identity directory,
   // so "Sheillah K", "Sheillah Kukundakwe" and her email are one person with one
   // current label. Set here, once, for every route.
   const { data: personRegister } = useEmployees();
-  setActivePersonDirectory(personRegister ?? NO_PEOPLE);
+
+  // Applied during render, keyed on the saved values, so the routed page is
+  // formatted with the shop's own separators on its very first paint. A
+  // post-render effect would leave children drawing with the defaults until
+  // something else re-rendered them.
+  useMemo(() => {
+    setActiveDateFormat(shopSettings?.dateFormat ?? DEFAULT_DATE_FORMAT);
+    setActiveNumberFormat({
+      thousand: shopSettings?.thousandSeparator,
+      decimal: shopSettings?.decimalSeparator,
+      places: shopSettings?.decimalPlaces,
+      grouping: shopSettings?.digitGrouping,
+      currency: shopSettings?.currency,
+    });
+  }, [
+    shopSettings?.dateFormat,
+    shopSettings?.thousandSeparator,
+    shopSettings?.decimalSeparator,
+    shopSettings?.decimalPlaces,
+    shopSettings?.digitGrouping,
+    shopSettings?.currency,
+  ]);
+
+  useMemo(() => {
+    setActivePersonDirectory(personRegister ?? NO_PEOPLE);
+  }, [personRegister]);
 
   useEffect(() => {
     if (businesses.length === 0) return;
@@ -107,6 +124,11 @@ export default function AppLayout() {
       setActiveBusiness(businesses[0].id);
     }
   }, [activeBusiness, businesses]);
+
+  const outletContext = useMemo(
+    () => ({ collapsed, setCollapsed }) satisfies AppOutletContext,
+    [collapsed],
+  );
 
   // Global input UX enhancement: for every numeric input (type="number"
   // OR class "num"), select all content on focus so the default "0" or
@@ -165,7 +187,7 @@ export default function AppLayout() {
         />
         <InventoryTabs />
         <main className="flex-1 overflow-auto pb-24 lg:pb-0 scroll-lined">
-          <Outlet context={{ collapsed, setCollapsed } satisfies AppOutletContext} />
+          <Outlet context={outletContext} />
         </main>
         <ImportJobBanner />
         <NotificationClickListener />

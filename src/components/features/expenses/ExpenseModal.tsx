@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Banknote,
@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useUpsertExpense } from "@/hooks/useExpenses";
-import { useEmployees } from "@/hooks/useEmployees";
+import { useEmployeePrivateProfile, useEmployees } from "@/hooks/useEmployees";
 import { useAuth } from "@/hooks/useAuth";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import {
@@ -31,6 +31,8 @@ import GlassDatePicker from "@/components/ui/GlassDatePicker";
 import GlassMonthPicker from "@/components/ui/GlassMonthPicker";
 import GlassSelect from "@/components/ui/GlassSelect";
 import VendorSelect from "@/components/features/suppliers/VendorSelect";
+import { toErrorMessage } from "@/lib/utils";
+import { trapTabKey } from "@/lib/useDialogA11y";
 
 const FIELD_LABEL =
   "mb-0.5 block text-[8.5px] font-semibold uppercase tracking-[0.14em] text-ink-mute md:text-[10px]";
@@ -65,9 +67,6 @@ export default function ExpenseModal({
   const { profile } = useAuth();
   const upsert = useUpsertExpense();
   const { data: employees = [] } = useEmployees();
-  const { data: settings } = useShopSettings();
-  const dateFormat = settings?.dateFormat ?? DEFAULT_DATE_FORMAT;
-
   const [form, setForm] = useState({
     category: preselectCategory || "General",
     description: "",
@@ -77,17 +76,29 @@ export default function ExpenseModal({
     vendor: "",
     notes: "",
   });
-
   const [employeeId, setEmployeeId] = useState<string>("");
   const [salaryMonth, setSalaryMonth] = useState(currentMonthISO());
+  const isSalary = form.category === "Salary";
+  const { data: privateEmployee, isLoading: privateEmployeeLoading } =
+    useEmployeePrivateProfile(
+    employeeId || null,
+    isSalary,
+    );
+  const { data: settings } = useShopSettings();
+  const dateFormat = settings?.dateFormat ?? DEFAULT_DATE_FORMAT;
+
   const [salaryAutoSynced, setSalaryAutoSynced] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
 
-  const isSalary = form.category === "Salary";
   const isDrawing = form.category === "Drawings";
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab" && panelRef.current) {
+        trapTabKey(panelRef.current, event);
+        return;
+      }
       if (event.key !== "Escape") return;
       // Let an open dropdown/calendar consume Escape first.
       if (document.querySelector(".glass-pop")) return;
@@ -117,6 +128,13 @@ export default function ExpenseModal({
     }
   }, [expense]);
 
+  const salaryEmployee = useMemo(() => {
+    const employee = employees.find((e) => e.id === employeeId);
+    return privateEmployee?.salary
+      ? { ...employee, salary: privateEmployee.salary }
+      : employee;
+  }, [employees, employeeId, privateEmployee]);
+
   // Auto-fill amount + description + date whenever employee/month changes for salary
   useEffect(() => {
     if (!isSalary) {
@@ -124,7 +142,8 @@ export default function ExpenseModal({
       return;
     }
     if (!employeeId) return;
-    const emp = employees.find((e) => e.id === employeeId);
+    if (privateEmployeeLoading || !privateEmployee?.salary) return;
+    const emp = salaryEmployee;
     if (!emp) return;
     const amount = Math.round(computeEmployeeSalary(emp.salary) * 100) / 100;
     const monthLabel = formatMonthLabel(salaryMonth, dateFormat);
@@ -136,12 +155,15 @@ export default function ExpenseModal({
       vendor: "",
     }));
     setSalaryAutoSynced(true);
-  }, [employeeId, salaryMonth, isSalary, employees, dateFormat]);
-
-  const salaryEmployee = useMemo(
-    () => employees.find((e) => e.id === employeeId),
-    [employees, employeeId]
-  );
+  }, [
+    employeeId,
+    salaryMonth,
+    isSalary,
+    salaryEmployee,
+    privateEmployeeLoading,
+    privateEmployee?.salary,
+    dateFormat,
+  ]);
 
   /** Effective expense-category list.
    *  Custom list wins when non-empty, otherwise the built-in constant.
@@ -219,7 +241,7 @@ export default function ExpenseModal({
       );
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      toast.error(toErrorMessage(err, "Save failed"));
     }
   };
 
@@ -231,6 +253,7 @@ export default function ExpenseModal({
       }}
     >
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="expense-modal-title"

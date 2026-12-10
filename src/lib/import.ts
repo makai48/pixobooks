@@ -11,9 +11,7 @@ export type ImportCategory = ExportCategory;
 
 export const IMPORT_CATEGORIES = EXPORT_CATEGORIES;
 
-/** Categories that are derived rollups rather than stored rows. They can be
- * exported, but importing them would write nothing meaningful. */
-export const NON_IMPORTABLE_CATEGORIES: ImportCategory[] = ["statistics"];
+
 
 /** Rows are written in batches of this size. PostgREST accepts an array in a
  * single upsert/insert call, so a 1000-row import costs a handful of
@@ -971,16 +969,4 @@ export function detectImportCategory(payload: ImportPayload): ImportCategory | n
     return payload.category as ImportCategory;
   }
   return null;
-}
-/** Measure the longest option label in a category list — used to size a
- * dropdown so it hugs its content instead of stretching to the full column
- * width. Applied to every select in the app (see settings.css `.st select`). */
-export function longestCategoryLabel(
-  categories: readonly { label: string }[]
-): string {
-  let longest = "";
-  for (const c of categories) {
-    if (c.label.length > longest.length) longest = c.label;
-  }
-  return longest;
 }

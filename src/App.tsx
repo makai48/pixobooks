@@ -1,10 +1,11 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AlertCircle, Check, Info, TriangleAlert } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import { useAuth } from "@/hooks/useAuth";
 import RegisterSkeleton from "@/components/auth/RegisterSkeleton";
+import Lazy from "@/components/common/Lazy";
 import "@/styles/toaster.css";
 import "@/styles/auth.css";
 
@@ -35,20 +36,6 @@ const ClientBilling = lazy(() => import("@/pages/ClientBilling"));
 const Notifications = lazy(() => import("@/pages/Notifications"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
-function PageFallback() {
-  // In-shell loader: the sidebar / top bar stay visible while a lazy route
-  // chunk loads. Never takes over the whole screen (that was the source of
-  // the "app is reloading" flash on every navigation).
-  return (
-    <div className="min-h-[45vh] w-full flex items-center justify-center">
-      <div className="flex items-center gap-3 text-ink-mute text-sm">
-        <span className="w-2 h-2 rounded-full bg-magenta-reg animate-pulse-dot" />
-        Loading…
-      </div>
-    </div>
-  );
-}
-
 function BootFallback() {
   return (
     <div className="h-screen w-screen flex items-center justify-center bg-paper">
@@ -61,11 +48,21 @@ function BootFallback() {
 }
 
 function Protected({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   if (loading) {
     return <BootFallback />;
   }
   if (!user) return <Navigate to="/login" replace />;
+  if (profile?.mustChangePassword) {
+    return <Navigate to="/change-password" replace />;
+  }
+  if (
+    profile &&
+    profile.approvalStatus &&
+    profile.approvalStatus !== "approved"
+  ) {
+    return <Navigate to="/pending-approval" replace />;
+  }
   return <>{children}</>;
 }
 
@@ -96,10 +93,10 @@ export default function App() {
         }}
       />
       <Routes>
-        <Route path="/login" element={<Suspense fallback={<PageFallback />}><Login /></Suspense>} />
-        <Route path="/register" element={<Suspense fallback={<RegisterSkeleton />}><Register /></Suspense>} />
-        <Route path="/change-password" element={<Suspense fallback={<PageFallback />}><ChangePassword /></Suspense>} />
-        <Route path="/pending-approval" element={<Suspense fallback={<PageFallback />}><PendingApproval /></Suspense>} />
+        <Route path="/login" element={<Lazy><Login /></Lazy>} />
+        <Route path="/register" element={<Lazy fallback={<RegisterSkeleton />}><Register /></Lazy>} />
+        <Route path="/change-password" element={<Lazy><ChangePassword /></Lazy>} />
+        <Route path="/pending-approval" element={<Lazy><PendingApproval /></Lazy>} />
         <Route
           path="/"
           element={
@@ -108,29 +105,29 @@ export default function App() {
             </Protected>
           }
         >
-          <Route index element={<Suspense fallback={<PageFallback />}><Dashboard /></Suspense>} />
-          <Route path="pos-redesign" element={<Suspense fallback={<PageFallback />}><DashboardPosRedesign /></Suspense>} />
-          <Route path="held" element={<Suspense fallback={<PageFallback />}><HeldTickets /></Suspense>} />
-          <Route path="quotes" element={<Suspense fallback={<PageFallback />}><Quotes /></Suspense>} />
-          <Route path="inventory" element={<Suspense fallback={<PageFallback />}><Inventory /></Suspense>} />
-          <Route path="stock-taking" element={<Suspense fallback={<PageFallback />}><StockTaking /></Suspense>} />
-          <Route path="purchase-orders" element={<Suspense fallback={<PageFallback />}><PurchaseOrders /></Suspense>} />
-          <Route path="suppliers" element={<Suspense fallback={<PageFallback />}><Suppliers /></Suspense>} />
-          <Route path="customers" element={<Suspense fallback={<PageFallback />}><Customers /></Suspense>} />
-          <Route path="client-billing" element={<Suspense fallback={<PageFallback />}><ClientBilling /></Suspense>} />
-          <Route path="sales-report" element={<Suspense fallback={<PageFallback />}><SalesReport /></Suspense>} />
-          <Route path="expenses" element={<Suspense fallback={<PageFallback />}><Expenses /></Suspense>} />
-          <Route path="financial-statements" element={<Suspense fallback={<PageFallback />}><FinancialStatementsPage /></Suspense>} />
-          <Route path="statistics" element={<Suspense fallback={<PageFallback />}><Statistics /></Suspense>} />
-          <Route path="employees" element={<Suspense fallback={<PageFallback />}><Employees /></Suspense>} />
-          <Route path="payroll-history" element={<Suspense fallback={<PageFallback />}><PayrollHistoryPage /></Suspense>} />
-          <Route path="audit-log" element={<Suspense fallback={<PageFallback />}><AuditLogPage /></Suspense>} />
-          <Route path="password-resets" element={<Suspense fallback={<PageFallback />}><PasswordResetsPage /></Suspense>} />
-          <Route path="account-approvals" element={<Suspense fallback={<PageFallback />}><AccountApprovalsPage /></Suspense>} />
-          <Route path="settings" element={<Suspense fallback={<PageFallback />}><SettingsPage /></Suspense>} />
-          <Route path="notifications" element={<Suspense fallback={<PageFallback />}><Notifications /></Suspense>} />
+          <Route index element={<Lazy><Dashboard /></Lazy>} />
+          <Route path="pos-redesign" element={<Lazy><DashboardPosRedesign /></Lazy>} />
+          <Route path="held" element={<Lazy><HeldTickets /></Lazy>} />
+          <Route path="quotes" element={<Lazy><Quotes /></Lazy>} />
+          <Route path="inventory" element={<Lazy><Inventory /></Lazy>} />
+          <Route path="stock-taking" element={<Lazy><StockTaking /></Lazy>} />
+          <Route path="purchase-orders" element={<Lazy><PurchaseOrders /></Lazy>} />
+          <Route path="suppliers" element={<Lazy><Suppliers /></Lazy>} />
+          <Route path="customers" element={<Lazy><Customers /></Lazy>} />
+          <Route path="client-billing" element={<Lazy><ClientBilling /></Lazy>} />
+          <Route path="sales-report" element={<Lazy><SalesReport /></Lazy>} />
+          <Route path="expenses" element={<Lazy><Expenses /></Lazy>} />
+          <Route path="financial-statements" element={<Lazy><FinancialStatementsPage /></Lazy>} />
+          <Route path="statistics" element={<Lazy><Statistics /></Lazy>} />
+          <Route path="employees" element={<Lazy><Employees /></Lazy>} />
+          <Route path="payroll-history" element={<Lazy><PayrollHistoryPage /></Lazy>} />
+          <Route path="audit-log" element={<Lazy><AuditLogPage /></Lazy>} />
+          <Route path="password-resets" element={<Lazy><PasswordResetsPage /></Lazy>} />
+          <Route path="account-approvals" element={<Lazy><AccountApprovalsPage /></Lazy>} />
+          <Route path="settings" element={<Lazy><SettingsPage /></Lazy>} />
+          <Route path="notifications" element={<Lazy><Notifications /></Lazy>} />
         </Route>
-        <Route path="*" element={<Suspense fallback={<PageFallback />}><NotFound /></Suspense>} />
+        <Route path="*" element={<Lazy><NotFound /></Lazy>} />
       </Routes>
     </BrowserRouter>
   );

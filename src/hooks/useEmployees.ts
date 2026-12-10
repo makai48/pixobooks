@@ -7,6 +7,50 @@ import type { Employee, Permission } from "@/types";
 import { DEFAULT_STAFF_PERMISSIONS, DEFAULT_TEMP_PASSWORD_HOURS } from "@/types";
 import { logAudit } from "@/lib/audit";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
+import { toErrorMessage } from "@/lib/utils";
+
+const EMPLOYEE_DIRECTORY_COLUMNS = [
+  "id",
+  "email",
+  "username",
+  "display_name",
+  "full_name",
+  "role",
+  "permissions",
+  "active",
+  "branch_id",
+  "avatar_url",
+  "hire_date",
+  "notes",
+  "created_at",
+  "approval_status",
+  "approval_requested_at",
+  "approved_at",
+  "approved_by",
+  "approved_by_name",
+  "must_change_password",
+  "temp_password_expires_at",
+  "invited_by",
+  "invited_by_name",
+  "invited_at",
+].join(",");
+
+export type EmployeePrivateFields = {
+  id: string;
+  pin?: string | null;
+  salary?: Employee["salary"];
+  phone?: string | null;
+  address?: string | null;
+  emergency_contact?: string | null;
+  emergency_contact_phone?: string | null;
+  failed_login_count?: number | null;
+  locked_until?: string | null;
+};
+
+export type UseEmployeesOptions = {
+  /** Requires workspace-admin/payroll permission and reads private fields via RPC. */
+  includePrivate?: boolean;
+};
 
 /** Map a free-text job title to a tenant membership role. */
 function membershipRole(role: string): "owner" | "admin" | "manager" | "staff" {
@@ -20,13 +64,17 @@ function membershipRole(role: string): "owner" | "admin" | "manager" | "staff" {
   return "staff";
 }
 
-export function useEmployees() {
+export function useEmployees(options: UseEmployeesOptions = {}) {
   const active = useActiveBusiness();
   const businessId = active === "none" ? null : active;
+  const includePrivate = options.includePrivate === true;
   return useQuery({
-    queryKey: ["employees", businessId],
+    queryKey: ["employees", businessId, includePrivate],
     queryFn: async () => {
-      let q = supabase.from("user_profiles").select("*").order("username");
+      let q = supabase
+        .from("user_profiles")
+        .select(EMPLOYEE_DIRECTORY_COLUMNS)
+        .order("username");
       if (businessId) {
         const { data: members, error: memErr } = await supabase
           .from("business_members")
@@ -39,9 +87,53 @@ export function useEmployees() {
       }
       const { data, error } = await q;
       if (error) throw error;
-      return (data || []).map(mapEmployee);
+      const privateById = new Map<string, EmployeePrivateFields>();
+      if (includePrivate && businessId) {
+        const { data: privateData, error: privateError } = await supabase.rpc(
+          "employee_private_profiles",
+          { p_business_id: businessId, p_user_id: null },
+        );
+        if (privateError) throw privateError;
+        const privateRows =
+          (privateData as unknown as EmployeePrivateFields[] | null) || [];
+        for (const row of privateRows) {
+          if (row?.id) privateById.set(row.id, row);
+        }
+      }
+      const directoryRows = (data || []) as unknown as Record<string, unknown>[];
+      return directoryRows.map((row) => {
+        const privateFields = privateById.get(String(row.id));
+        return mapEmployee(
+          privateFields
+            ? { ...row, ...privateFields }
+            : row,
+        );
+      });
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
+  });
+}
+
+export function useEmployeePrivateProfile(
+  userId: string | null,
+  enabled = true,
+) {
+  const active = useActiveBusiness();
+  const businessId = active === "none" ? null : active;
+  return useQuery({
+    queryKey: ["employee-private", businessId, userId],
+    enabled: Boolean(enabled && businessId && userId),
+    queryFn: async () => {
+      if (!businessId || !userId) return null;
+      const { data: privateData, error } = await supabase.rpc("employee_private_profiles", {
+        p_business_id: businessId,
+        p_user_id: userId,
+      });
+      if (error) throw error;
+      const rows = privateData as unknown as EmployeePrivateFields[] | null;
+      return (Array.isArray(rows) ? rows[0] : null) || null;
+    },
+    staleTime: 60_000,
   });
 }
 
@@ -284,7 +376,7 @@ async function describeDeleteFailure(error: unknown): Promise<string> {
     }
     return `${prefix}: ${error.message}`;
   }
-  return error instanceof Error ? error.message : "Delete failed";
+  return toErrorMessage(error, "Delete failed");
 }
 
 /**

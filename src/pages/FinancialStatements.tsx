@@ -614,7 +614,7 @@ function BankDepositModal({ deposit, currency, actor, onClose }: {
       toast.success("Bank entry updated");
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
+      toast.error(toErrorMessage(err, "Failed"));
     }
   };
 
@@ -626,7 +626,7 @@ function BankDepositModal({ deposit, currency, actor, onClose }: {
             <div className="td-kicker">Bank statement</div>
             <h2 className="td-title">Edit bank entry</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-7 w-7 md:h-9 md:w-9 p-0"><X className="w-4 h-4" /></button>
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-7 w-7 md:h-9 md:w-9 p-0 tap-target"><X className="w-4 h-4" /></button>
         </div>
         <form onSubmit={submit} className="p-2.5 md:p-4 space-y-2 md:space-y-3 overflow-auto scroll-lined">
           <div className="grid grid-cols-2 gap-2 md:gap-3">
@@ -953,7 +953,7 @@ function DailyBalancingModal({ onClose, currency, actor }: {
             </div>
             <h2 className="td-title">Daily Balancing &amp; Banking</h2>
           </div>
-          <button onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 md:h-9 md:w-9 p-0 shrink-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 md:h-9 md:w-9 p-0 shrink-0 tap-target">
             <X className="w-3.5 h-3.5 md:w-4 md:h-4" />
           </button>
         </div>
@@ -1315,7 +1315,7 @@ function StandingOrderModal({ order, currency, onClose, createdBy }: {
             <div className="td-kicker">{order ? "Edit" : "New"}</div>
             <h2 className="td-title">{form.kind === "loan" ? "Loan payment" : "Standing order"}</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-7 w-7 md:h-9 md:w-9 p-0"><X className="w-4 h-4" /></button>
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-7 w-7 md:h-9 md:w-9 p-0 tap-target"><X className="w-4 h-4" /></button>
         </div>
         <form onSubmit={submit} className="p-2.5 md:p-4 space-y-2 md:space-y-3 overflow-auto scroll-lined">
           <div className="grid grid-cols-2 gap-2">

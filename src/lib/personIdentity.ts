@@ -342,10 +342,6 @@ export function setActivePersonDirectory(
   return activeDirectory;
 }
 
-export function getActivePersonDirectory(): PersonDirectory {
-  return activeDirectory;
-}
-
 /** One label for a raw snapshot name (and optional id). "" when there is nothing to show. */
 export function personLabel(
   raw: string | null | undefined,
@@ -355,14 +351,6 @@ export function personLabel(
   const text = personText(raw);
   if (!text && !(id && directory.known(`id:${id}`))) return "";
   return directory.label(directory.key(raw, id));
-}
-
-/** One identity key for a raw snapshot name (and optional id). */
-export function personKey(
-  raw: string | null | undefined,
-  id?: string | null
-): string {
-  return activeDirectory.key(raw, id);
 }
 
 /** True when two spellings are the same person in the active register. */

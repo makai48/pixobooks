@@ -26,7 +26,7 @@ export function useExpenses() {
       if (error) throw error;
       return (data || []).map(mapExpense);
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
   });
 }
 

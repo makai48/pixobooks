@@ -30,6 +30,8 @@ import ProformaPreviewModal from "@/components/features/quotes/ProformaPreviewMo
 import type { Quote, QuoteStatus } from "@/types";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import MoneyText from "@/components/ui/MoneyText";
+import QueryErrorState from "@/components/common/QueryErrorState";
+import { toErrorMessage } from "@/lib/utils";
 
 const STATUS_COLORS: Record<QuoteStatus, string> = {
   draft: "bg-ink/5 text-ink-soft",
@@ -45,7 +47,7 @@ export default function Quotes() {
   const { can, profile, isAdmin, isAppAdmin } = useAuth();
   const canDeleteQuote =
     isAdmin || isAppAdmin || (profile?.role || "").toLowerCase() === "admin";
-  const { data: quotes = [], isLoading } = useQuotes();
+  const { data: quotes = [], isLoading, isError, error, refetch } = useQuotes();
   const { data: settings } = useShopSettings();
   const { data: items = [] } = useItems();
   const del = useDeleteQuote();
@@ -114,7 +116,7 @@ export default function Quotes() {
       updStatus.mutate({ id: quote.id, status: "ordered", convertedSaleId: sale.id });
       toast.success(`Ordered. Invoice ${sale.number} generated.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Order failed");
+      toast.error(toErrorMessage(err, "Order failed"));
     }
   };
 
@@ -225,6 +227,12 @@ export default function Quotes() {
 
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
+      ) : isError ? (
+        <QueryErrorState
+          error={error}
+          onRetry={() => refetch()}
+          title="Quotes could not be loaded"
+        />
       ) : filtered.length === 0 ? (
         <div className="paper-card p-8 md:p-12 text-center">
           <FileText className="w-8 h-8 md:w-10 md:h-10 text-ink-mute mx-auto" />
@@ -368,9 +376,7 @@ export default function Quotes() {
                                 },
                                 onError: (e) =>
                                   toast.error(
-                                    e instanceof Error
-                                      ? e.message
-                                      : "Convert failed"
+                                    toErrorMessage(e, "Convert failed")
                                   ),
                               }
                             );
@@ -392,9 +398,10 @@ export default function Quotes() {
                                 toast.success("Quote deleted (audit logged)"),
                               onError: (e) =>
                                 toast.error(
-                                  e instanceof Error
-                                    ? e.message
-                                    : "Only admins can delete quotes"
+                                  toErrorMessage(
+                                    e,
+                                    "Only admins can delete quotes"
+                                  )
                                 ),
                             })
                           }
@@ -420,9 +427,10 @@ export default function Quotes() {
                             toast.success("Deleted (audit logged)"),
                           onError: (e) =>
                             toast.error(
-                              e instanceof Error
-                                ? e.message
-                                : "Only admins can delete quotes"
+                              toErrorMessage(
+                                e,
+                                "Only admins can delete quotes"
+                              )
                             ),
                         })
                       }
@@ -516,7 +524,7 @@ function Stat({
             : "text-[12px] md:text-2xl",
           tone === "success" && "text-success",
           tone === "magenta" && "text-magenta-reg",
-          tone === "warning" && "text-warning"
+          tone === "warning" && "text-warning-ink"
         )}
       >
         {showFull && fullValue ? <MoneyText value={fullValue} /> : <MoneyText value={value} />}

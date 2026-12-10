@@ -137,11 +137,23 @@ export function useAutoValidateAttendance() {
       try {
         const { data: profileRow } = await supabase
           .from("user_profiles")
-          .select("*")
+          .select(
+            "id,email,username,display_name,full_name,role,permissions,active,branch_id,avatar_url,hire_date,notes,created_at",
+          )
           .eq("id", employeeId)
           .maybeSingle();
         if (profileRow) {
-          const profile = mapEmployee(profileRow);
+          const { data: privateRows } = await supabase.rpc(
+            "employee_private_profiles",
+            {
+              p_business_id: currentBusinessId(),
+              p_user_id: employeeId,
+            },
+          );
+          const profile = mapEmployee({
+            ...profileRow,
+            ...((Array.isArray(privateRows) ? privateRows[0] : null) || {}),
+          });
           await Promise.all(
             rows.map((row) =>
               syncStaffAllowancesForAttendance({
@@ -170,6 +182,28 @@ export function useAutoValidateAttendance() {
  * of transactions for today, mark today Present if it is still unmarked.
  * Days below the threshold stay untouched for manual attendance entry.
  */
+/**
+ * Count this person's sales for one day: the head count of rows stamped with
+ * their id, plus rows stamped with another (or no) id whose name snapshot
+ * belongs to them. Rows already counted by id are excluded, so no sale can be
+ * counted twice and the threshold never trips early.
+ */
+export function countEmployeeSalesForDay(
+  idCount: number,
+  rows: { cashier_id?: string | null; cashier_name?: string | null }[],
+  employeeId: string,
+  employeeName: string,
+): number {
+  return (
+    idCount +
+    rows.filter(
+      (row) =>
+        String(row.cashier_id || "") !== employeeId &&
+        samePerson(String(row.cashier_name || ""), employeeName),
+    ).length
+  );
+}
+
 export async function autoValidateAttendanceFromSales(opts: {
   employeeId?: string | null;
   employeeName: string;
@@ -179,23 +213,6 @@ export async function autoValidateAttendanceFromSales(opts: {
   if (!employeeId) return false;
   const today = localISODate(new Date());
 
-  let q = supabase
-    .from("sales")
-    .select("cashier_id, cashier_name")
-    .gte("created_at", new Date(`${today}T00:00:00`).toISOString())
-    .lte("created_at", new Date(`${today}T23:59:59.999`).toISOString());
-  const bid = currentBusinessId();
-  if (bid) q = q.eq("business_id", bid);
-  const { data, error } = await q;
-  if (error) return false;
-
-  const count = (data || []).filter(
-    (row) =>
-      row.cashier_id === employeeId ||
-      samePerson(String(row.cashier_name || ""), employeeName)
-  ).length;
-  if (count < ATTENDANCE_AUTO_MIN_TRANSACTIONS) return false;
-
   const { data: existing } = await supabase
     .from("attendance")
     .select("id")
@@ -203,6 +220,41 @@ export async function autoValidateAttendanceFromSales(opts: {
     .eq("date", today)
     .maybeSingle();
   if (existing?.id) return false;
+
+  let q = supabase
+    .from("sales")
+    .select("id", { count: "exact", head: true })
+    .eq("cashier_id", employeeId)
+    .gte("created_at", new Date(`${today}T00:00:00`).toISOString())
+    .lte("created_at", new Date(`${today}T23:59:59.999`).toISOString());
+  const bid = currentBusinessId();
+  if (bid) q = q.eq("business_id", bid);
+  const { count: cashierCount, error } = await q;
+  if (error) return false;
+
+  // Sales stamped with another (or no) cashier id still belong to this person
+  // when the name snapshot is theirs. Only that remainder has to be read, and
+  // only when the id count alone cannot reach the threshold, so a normal day
+  // costs one head request. The rows already counted by id are excluded, so a
+  // sale is never counted twice.
+  let count = cashierCount || 0;
+  if (count < ATTENDANCE_AUTO_MIN_TRANSACTIONS && employeeName) {
+    let nameQuery = supabase
+      .from("sales")
+      .select("cashier_id, cashier_name")
+      .or(`cashier_id.is.null,cashier_id.neq.${employeeId}`)
+      .gte("created_at", new Date(`${today}T00:00:00`).toISOString())
+      .lte("created_at", new Date(`${today}T23:59:59.999`).toISOString());
+    if (bid) nameQuery = nameQuery.eq("business_id", bid);
+    const { data: namedRows } = await nameQuery;
+    count = countEmployeeSalesForDay(
+      count,
+      (namedRows || []) as { cashier_id?: string | null; cashier_name?: string | null }[],
+      employeeId,
+      employeeName,
+    );
+  }
+  if (count < ATTENDANCE_AUTO_MIN_TRANSACTIONS) return false;
 
   const { error: insertErr } = await supabase.from("attendance").insert(
     withBusiness({
@@ -280,11 +332,23 @@ export function useUpsertAttendance() {
         try {
           const { data: profileRow } = await supabase
             .from("user_profiles")
-            .select("*")
+            .select(
+              "id,email,username,display_name,full_name,role,permissions,active,branch_id,avatar_url,hire_date,notes,created_at",
+            )
             .eq("id", a.employeeId)
             .maybeSingle();
           if (profileRow) {
-            const employee = mapEmployee(profileRow);
+            const { data: privateRows } = await supabase.rpc(
+              "employee_private_profiles",
+              {
+                p_business_id: currentBusinessId(),
+                p_user_id: a.employeeId,
+              },
+            );
+            const employee = mapEmployee({
+              ...profileRow,
+              ...((Array.isArray(privateRows) ? privateRows[0] : null) || {}),
+            });
             await syncStaffAllowancesForAttendance({
               employee,
               status: a.status,

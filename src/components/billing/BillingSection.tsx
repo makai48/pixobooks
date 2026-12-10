@@ -5,6 +5,7 @@ import { PLAN_LIMITS, PLAN_NAMES } from "@/lib/billing";
 import type { BillingInfo } from "@/types";
 import { backupAllToStorage } from "@/lib/backup";
 import PlanBadge from "@/components/billing/PlanBadge";
+import { toErrorMessage } from "@/lib/utils";
 
 export default function BillingSection() {
   const { billing, limits, trialDaysLeft, isActive } = useSubscription();
@@ -18,7 +19,7 @@ export default function BillingSection() {
       markBackupDone();
       toast.success(`Backup uploaded: ${out.path} (${Math.round(out.bytes / 1024)} KB)`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Backup failed — create the private `backups` bucket first");
+      toast.error(toErrorMessage(e, "Backup failed — create the private `backups` bucket first"));
     } finally {
       setBackupBusy(false);
     }

@@ -23,15 +23,6 @@ const MONTH_NAMES = [
   "December",
 ];
 
-// Mirrors ADMIN_EMAIL in src/types/index.ts.
-const ADMIN_EMAIL = "me.makai48@gmail.com";
-
-type CallerProfile = {
-  role?: string | null;
-  permissions?: unknown;
-  email?: string | null;
-};
-
 type BillingPeriod = {
   key: string; // YYYY-MM
   start: string; // YYYY-MM-01
@@ -72,6 +63,7 @@ Deno.serve(async (req) => {
     // The cron job authenticates with the service role key; everyone else
     // must be a signed-in user.
     const isServiceCall = token === serviceKey;
+    let callerId: string | null = null;
     if (!isServiceCall) {
       const caller = createClient(supabaseUrl, anonKey, {
         global: { headers: { Authorization: authHeader } },
@@ -83,20 +75,7 @@ Deno.serve(async (req) => {
       if (userErr || !user) {
         return json({ error: "Unauthorized" }, 401);
       }
-
-      // Manual runs are restricted to admins and managers. The pg_cron job
-      // authenticates with the service role key and bypasses this check.
-      const { data: profile } = await createClient(supabaseUrl, serviceKey)
-        .from("user_profiles")
-        .select("role, permissions, email")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (!canGenerateInvoices(profile, user.email)) {
-        return json(
-          { error: "Only admins and managers can generate invoices" },
-          403
-        );
-      }
+      callerId = user.id;
     }
 
     const body = await req.json().catch(() => ({}));
@@ -108,13 +87,37 @@ Deno.serve(async (req) => {
     const otherCharges = Math.max(0, num(body?.otherCharges));
 
     const admin = createClient(supabaseUrl, serviceKey);
+    let businessId: string | null = null;
+    if (!isServiceCall) {
+      const { data: memberships, error: membershipError } = await admin
+        .from("business_members")
+        .select("business_id, role")
+        .eq("user_id", callerId);
+      if (membershipError) throw membershipError;
+      const requested = String(body?.businessId || "").trim();
+      const allowed = (memberships ?? []).filter((row) =>
+        ["owner", "admin", "manager"].includes(String(row.role).toLowerCase()) &&
+        (!requested || row.business_id === requested),
+      );
+      if (allowed.length !== 1) {
+        return json(
+          { error: requested ? "You cannot generate invoices for this business" : "Select one business before generating invoices" },
+          403,
+        );
+      }
+      businessId = allowed[0].business_id;
+    } else {
+      businessId = String(body?.businessId || "").trim() || null;
+    }
 
-    const { data: clientRows, error: clientErr } = await admin
+    let clientsQuery = admin
       .from("client_accounts")
       .select("*")
       .eq("active", true)
       .eq("invoice_generation_mode", "automatic")
       .order("name", { ascending: true });
+    if (businessId) clientsQuery = clientsQuery.eq("business_id", businessId);
+    const { data: clientRows, error: clientErr } = await clientsQuery;
     if (clientErr) throw clientErr;
 
     const invoices: Array<{
@@ -131,16 +134,18 @@ Deno.serve(async (req) => {
         const billingPeriodId = await resolveBillingPeriod(
           admin,
           client,
-          period
+          period,
+          businessId,
         );
 
-        const { data: existingInv, error: dupErr } = await admin
+        let duplicateQuery = admin
           .from("client_invoices")
           .select("id")
           .eq("billing_period_id", billingPeriodId)
           .eq("invoice_type", "monthly")
-          .neq("status", "cancelled")
-          .maybeSingle();
+          .neq("status", "cancelled");
+        if (client.business_id) duplicateQuery = duplicateQuery.eq("business_id", client.business_id);
+        const { data: existingInv, error: dupErr } = await duplicateQuery.maybeSingle();
         if (dupErr) throw dupErr;
         if (existingInv) {
           skipped.push({
@@ -150,7 +155,7 @@ Deno.serve(async (req) => {
           continue;
         }
 
-        const { data: workRows, error: workErr } = await admin
+        let workQuery = admin
           .from("client_work_entries")
           .select("*")
           .eq("client_id", client.id)
@@ -158,6 +163,8 @@ Deno.serve(async (req) => {
           .eq("validated", true)
           .gte("work_date", period.start)
           .lte("work_date", period.end);
+        if (client.business_id) workQuery = workQuery.eq("business_id", client.business_id);
+        const { data: workRows, error: workErr } = await workQuery;
         if (workErr) throw workErr;
         if (!workRows || workRows.length === 0) {
           skipped.push({
@@ -215,7 +222,7 @@ Deno.serve(async (req) => {
           created_by_name: "System",
         });
 
-        const { error: workUpdErr } = await admin
+        let workUpdate = admin
           .from("client_work_entries")
           .update({
             status: "billed",
@@ -223,13 +230,15 @@ Deno.serve(async (req) => {
             updated_at: new Date().toISOString(),
           })
           .in("id", workEntryIds);
+        if (client.business_id) workUpdate = workUpdate.eq("business_id", client.business_id);
+        const { error: workUpdErr } = await workUpdate;
         if (workUpdErr) {
           throw new Error(
             `Invoice ${invoice.number} was created but work entries were not marked billed: ${workUpdErr.message}`
           );
         }
 
-        const { error: periodUpdErr } = await admin
+        let periodUpdate = admin
           .from("client_billing_periods")
           .update({
             status: "invoiced",
@@ -240,6 +249,8 @@ Deno.serve(async (req) => {
             updated_at: new Date().toISOString(),
           })
           .eq("id", billingPeriodId);
+        if (client.business_id) periodUpdate = periodUpdate.eq("business_id", client.business_id);
+        const { error: periodUpdErr } = await periodUpdate;
         if (periodUpdErr) {
           console.warn(
             `billing period update warning (${invoice.number}):`,
@@ -280,9 +291,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    const existingInvoices = await countExistingInvoices(admin, period);
-    const periodUnbilled = await countPeriodWork(admin, period, false);
-    const periodUnvalidated = await countPeriodWork(admin, period, true);
+    const existingInvoices = await countExistingInvoices(admin, period, businessId);
+    const periodUnbilled = await countPeriodWork(admin, period, false, businessId);
+    const periodUnvalidated = await countPeriodWork(admin, period, true, businessId);
 
     return json({
       period: period.key,
@@ -306,14 +317,17 @@ Deno.serve(async (req) => {
 async function countExistingInvoices(
   // deno-lint-ignore no-explicit-any
   admin: any,
-  period: BillingPeriod
+  period: BillingPeriod,
+  businessId: string | null
 ): Promise<number> {
-  const { count, error } = await admin
+  let query = admin
     .from("client_invoices")
     .select("id", { count: "exact", head: true })
     .eq("invoice_type", "monthly")
     .eq("billing_period_label", period.label)
     .neq("status", "cancelled");
+  if (businessId) query = query.eq("business_id", businessId);
+  const { count, error } = await query;
   if (error) {
     console.warn("existing invoice count warning:", error.message);
     return 0;
@@ -325,7 +339,8 @@ async function countPeriodWork(
   // deno-lint-ignore no-explicit-any
   admin: any,
   period: BillingPeriod,
-  unvalidatedOnly: boolean
+  unvalidatedOnly: boolean,
+  businessId: string | null
 ): Promise<number> {
   let query = admin
     .from("client_work_entries")
@@ -333,6 +348,7 @@ async function countPeriodWork(
     .eq("status", "unbilled")
     .gte("work_date", period.start)
     .lte("work_date", period.end);
+  if (businessId) query = query.eq("business_id", businessId);
   if (unvalidatedOnly) query = query.eq("validated", false);
   const { count, error } = await query;
   if (error) {
@@ -347,14 +363,16 @@ async function resolveBillingPeriod(
   admin: any,
   // deno-lint-ignore no-explicit-any
   client: any,
-  period: BillingPeriod
+  period: BillingPeriod,
+  businessId: string | null
 ): Promise<string> {
-  const { data: existing, error } = await admin
+  let existingQuery = admin
     .from("client_billing_periods")
     .select("id")
     .eq("client_id", client.id)
-    .eq("period_start", period.start)
-    .maybeSingle();
+    .eq("period_start", period.start);
+  if (businessId) existingQuery = existingQuery.eq("business_id", businessId);
+  const { data: existing, error } = await existingQuery.maybeSingle();
   if (error) throw error;
   if (existing) return existing.id as string;
 
@@ -375,12 +393,13 @@ async function resolveBillingPeriod(
 
   // Unique (client_id, period_start) may have been created concurrently.
   if (insErr?.code === "23505") {
-    const { data: raced } = await admin
+    let racedQuery = admin
       .from("client_billing_periods")
       .select("id")
       .eq("client_id", client.id)
-      .eq("period_start", period.start)
-      .maybeSingle();
+      .eq("period_start", period.start);
+    if (businessId) racedQuery = racedQuery.eq("business_id", businessId);
+    const { data: raced } = await racedQuery.maybeSingle();
     if (raced) return raced.id as string;
   }
 
@@ -537,24 +556,6 @@ function readApiKey(
   }
 
   return Deno.env.get(singularName) ?? "";
-}
-
-function canGenerateInvoices(
-  profile: CallerProfile | null,
-  userEmail?: string | null
-): boolean {
-  const role = String(profile?.role ?? "").trim().toLowerCase();
-  if (role === "owner") return true;
-
-  const email = String(profile?.email || userEmail || "").trim().toLowerCase();
-  if (email && email === ADMIN_EMAIL.toLowerCase()) return true;
-
-  const permissions = Array.isArray(profile?.permissions)
-    ? profile.permissions
-    : [];
-  return permissions
-    .map((permission) => String(permission).trim().toLowerCase())
-    .includes("finance.manage");
 }
 
 function resolvePeriod(input: unknown): BillingPeriod | null {

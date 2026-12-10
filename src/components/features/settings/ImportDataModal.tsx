@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Upload,
   Download,
@@ -26,6 +26,8 @@ import {
 } from "@/lib/importJob";
 import { EXPORT_CATEGORIES, downloadExport, type ExportCategory } from "@/lib/export";
 import GlassSelect from "@/components/ui/GlassSelect";
+import { toErrorMessage } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 export type ImportBackupActor = { id: string; name: string; role?: string };
 
@@ -74,6 +76,8 @@ export default function ImportBackupScreen({
   /** Keep each row's real transaction timestamp instead of stamping the
    *  import date. On by default — an import is a restore, not a new sale. */
   const [keepDates, setKeepDates] = useState(true);
+  const titleId = useId();
+  const panelRef = useDialogA11y<HTMLDivElement>(() => onClose?.(), !inline && open);
 
   if (variant === "popup" && !open) return null;
 
@@ -115,8 +119,8 @@ export default function ImportBackupScreen({
       setPendingRows(countImportRows(payload, effective));
     } catch (err) {
       setPendingRows(null);
-      setFileError(err instanceof Error ? err.message : "Import failed");
-      toast.error(err instanceof Error ? err.message : "Import failed");
+      setFileError(toErrorMessage(err, "Import failed"));
+      toast.error(toErrorMessage(err, "Import failed"));
     }
   };
 
@@ -160,7 +164,7 @@ export default function ImportBackupScreen({
       await downloadExport(cat);
       toast.success(`Exported ${EXPORT_CATEGORIES.find((c) => c.key === cat)?.label ?? cat}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Export failed");
+      toast.error(toErrorMessage(err, "Export failed"));
     } finally {
       setExporting(null);
     }
@@ -535,20 +539,28 @@ export default function ImportBackupScreen({
   return (
     <div className="st picker-root" onClick={onClose}>
       <div className="picker-backdrop" />
-      <div className="picker-window is-wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="picker-window is-wide"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="picker-head">
           <div className="picker-head-icon">
             <DatabaseBackup className="w-5 h-5" />
           </div>
           <div className="picker-head-copy">
             <div className="picker-eyebrow">PIXOBOOKS</div>
-            <div className="picker-title">Import &amp; Backup</div>
+            <div id={titleId} className="picker-title">Import &amp; Backup</div>
             <div className="picker-sub">
               Bring data in from a PixoBooks JSON export, or send any dataset out. Both panels work
               on the same category list.
             </div>
           </div>
-          <button onClick={close} className="picker-close" aria-label="Close">
+          <button onClick={close} className="picker-close tap-target" aria-label="Close">
             <X className="w-4 h-4" />
           </button>
         </div>

@@ -13,6 +13,8 @@ import type {
   DocumentType,
 } from "@/types";
 import { cn } from "@/lib/utils";
+import { toErrorMessage } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 type Props = {
   quote: Quote;
@@ -71,6 +73,10 @@ export default function ProformaPreviewModal({ quote, onClose }: Props) {
     };
   }, [quote, settings]);
 
+  // The dialog only exists once the preview is buildable; `active` makes the
+  // hook attach when it appears rather than on the first empty render.
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose, !!previewSale && !!settings);
+
   const persistProforma = async () => {
     if (quote.status === "proforma" || quote.status === "ordered" || quote.status === "converted") {
       return; // already saved as proforma (or beyond)
@@ -92,7 +98,7 @@ export default function ProformaPreviewModal({ quote, onClose }: Props) {
       window.print();
       toast.success("Proforma invoice saved & sent to printer");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Print failed");
+      toast.error(toErrorMessage(err, "Print failed"));
     }
   };
 
@@ -105,7 +111,7 @@ export default function ProformaPreviewModal({ quote, onClose }: Props) {
       window.print();
       toast.success("Proforma invoice saved. Use 'Save as PDF' in the print dialog to download.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Download failed");
+      toast.error(toErrorMessage(err, "Download failed"));
     }
   };
 
@@ -114,24 +120,24 @@ export default function ProformaPreviewModal({ quote, onClose }: Props) {
   return (
     <>
       <div className="fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-4 animate-fade-in no-print">
-        <div className={cn("bg-white rounded-lg w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[95dvh]")}>
+        <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Proforma invoice preview" className={cn("paper-card rounded-lg w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[95dvh]")}>
           <div className="p-4 border-b flex items-center justify-between shrink-0">
             <div>
-              <div className="text-[11px] uppercase tracking-widest text-gray-500">
+              <div className="text-[11px] uppercase tracking-widest text-ink-mute">
                 Proforma invoice preview
               </div>
-              <div className="font-display text-lg font-bold text-gray-900">
+              <div className="font-display text-lg font-bold text-ink">
                 {quote.number}
               </div>
             </div>
-            <button
+            <button aria-label="Close" title="Close"
               onClick={onClose}
-              className="rounded-md h-8 w-8 flex items-center justify-center hover:bg-gray-100 text-gray-700"
+              className="rounded-md h-8 w-8 flex items-center justify-center hover:bg-ink/5 text-ink tap-target"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="overflow-auto bg-gray-100">
+          <div className="overflow-auto bg-paper">
             <DocumentView
               sale={previewSale}
               settings={settings}
@@ -139,16 +145,16 @@ export default function ProformaPreviewModal({ quote, onClose }: Props) {
               docLabel="Proforma Invoice"
             />
           </div>
-          <div className="p-4 border-t bg-gray-50 flex flex-wrap gap-2 shrink-0">
+          <div className="p-4 border-t bg-paper/60 flex flex-wrap gap-2 shrink-0">
             <button
-              className="btn btn-outline flex-1 !text-gray-900 !border-gray-300"
+              className="btn btn-outline flex-1 !text-ink !border-line"
               onClick={doDownload}
               disabled={updStatus.isPending}
             >
               <Download className="w-4 h-4" /> Download PDF
             </button>
             <button
-              className="btn btn-outline flex-1 !text-gray-900 !border-gray-300"
+              className="btn btn-outline flex-1 !text-ink !border-line"
               onClick={doPrint}
               disabled={updStatus.isPending}
             >
@@ -158,7 +164,7 @@ export default function ProformaPreviewModal({ quote, onClose }: Props) {
               <Check className="w-4 h-4" /> Close
             </button>
           </div>
-          <p className="px-4 pb-3 -mt-1 text-[11px] text-gray-500">
+          <p className="px-4 pb-3 -mt-1 text-[11px] text-ink-mute">
             A proforma is a non-binding document. It will NOT be recorded as a
             credit transaction until you change its status to "Ordered".
           </p>

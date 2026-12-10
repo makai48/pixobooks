@@ -29,13 +29,14 @@ import {
 } from "@/types";
 import { cn, formatCurrency, formatMoney, localISODate, todayISO } from "@/lib/utils";
 import { DEFAULT_DATE_FORMAT, formatDateByPreference } from "@/lib/dateFormat";
+import QueryErrorState from "@/components/common/QueryErrorState";
 import { DEFAULT_WEEK_START, resolveRange } from "@/lib/week";
 
 type Tab = "expenses" | "drawings";
 
 export default function Expenses() {
   const { can } = useAuth();
-  const { data: expenses = [], isLoading } = useExpenses();
+  const { data: expenses = [], isLoading, isError, error, refetch } = useExpenses();
   const { data: settings } = useShopSettings();
   const del = useDeleteExpense();
 
@@ -165,8 +166,12 @@ export default function Expenses() {
     can("expenses.manage") ? (
       <span className="flex items-center gap-0.5 md:gap-1">
         <button
-          onClick={() => removeExpense(expense)}
+          onClick={(event) => {
+            event.stopPropagation();
+            removeExpense(expense);
+          }}
           className="inline-flex h-7 w-7 items-center justify-center rounded-md text-danger transition hover:bg-danger/10 md:h-8 md:w-8"
+          aria-label={`Delete expense: ${expense.description}`}
           title="Delete"
         >
           <Trash2 className="h-3.5 w-3.5 md:h-4 md:w-4" strokeWidth={2} />
@@ -328,6 +333,7 @@ export default function Expenses() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={tab === "drawings" ? "Search drawings…" : "Search description or vendor…"}
+                  aria-label="Search expenses"
                   className="input input-sm pl-8 md:pl-9"
                 />
               </div>
@@ -401,6 +407,14 @@ export default function Expenses() {
 
           {isLoading ? (
             <div className="p-8 text-center text-sm text-ink-mute">Loading ledger…</div>
+          ) : isError ? (
+            <div className="p-4">
+              <QueryErrorState
+                error={error}
+                onRetry={() => refetch()}
+                title="Expenses could not be loaded"
+              />
+            </div>
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
               <span className="grid h-11 w-11 place-items-center rounded-full bg-ink/5 text-ink-mute">
@@ -418,21 +432,15 @@ export default function Expenses() {
               {filtered.map((expense) => {
                 const drawing = expense.category === DRAWINGS_CATEGORY;
                 return (
-                  <div
-                    key={expense.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openEdit(expense)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        openEdit(expense);
-                      }
-                    }}
-                    className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
+                  <div key={expense.id} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(expense)}
+                      aria-label={`Edit expense: ${expense.description}`}
+                      className="absolute inset-0 z-0 cursor-pointer transition hover:bg-paper/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    />
                     {/* Desktop ledger row */}
-                    <div className="expense-row-desktop hidden min-h-[27px] grid-cols-[82px_126px_minmax(0,1fr)_128px_82px_112px_64px] items-center gap-2.5 px-4 py-[3px] text-[11px] transition hover:bg-paper/50 lg:grid">
+                    <div className="expense-row-desktop pointer-events-none relative z-10 hidden min-h-[27px] grid-cols-[82px_126px_minmax(0,1fr)_128px_82px_112px_64px] items-center gap-2.5 px-4 py-[3px] text-[11px] lg:grid">
                       <span className="num text-[9px] text-ink-mute">{formatDateByPreference(expense.expenseDate, dateFormat)}</span>
                       <span
                         className={cn(
@@ -453,11 +461,11 @@ export default function Expenses() {
                       <span className="num text-right text-[12px] font-bold">
                         <MoneyText value={formatMoney(expense.amount, currency)} />
                       </span>
-                      <span className="flex justify-end">{rowActions(expense)}</span>
+                      <span className="pointer-events-auto flex justify-end">{rowActions(expense)}</span>
                     </div>
 
                     {/* Mobile ledger card */}
-                    <div className="expense-row-mobile px-3 py-[3px] transition active:bg-paper/60 lg:hidden">
+                    <div className="expense-row-mobile pointer-events-none relative z-10 px-3 py-[3px] transition lg:hidden">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[11.5px] font-semibold leading-tight" title={expense.description}>
@@ -492,7 +500,7 @@ export default function Expenses() {
                               {paymentLabel(expense.paymentMethod)}
                             </span>
                           </div>
-                          <span onClick={(event) => event.stopPropagation()}>
+                          <span className="pointer-events-auto" onClick={(event) => event.stopPropagation()}>
                             {rowActions(expense)}
                           </span>
                         </div>

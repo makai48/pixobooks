@@ -1,9 +1,11 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Upload, X, CheckCircle2, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
 import { currentBusinessId } from "@/lib/tenant";
+import { toErrorMessage } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 type Props = {
   open: boolean;
@@ -32,6 +34,8 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
     payments: number;
     errors: string[];
   }>(null);
+  const titleId = useId();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose, open);
 
   if (!open) return null;
 
@@ -81,7 +85,7 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
             if (error) throw error;
             accounts++;
           } catch (e) {
-            errors.push(`Account "${(acc as { name?: unknown }).name}": ${e instanceof Error ? e.message : "Failed"}`);
+            errors.push(`Account "${(acc as { name?: unknown }).name}": ${toErrorMessage(e, "Failed")}`);
           }
         }
       }
@@ -108,7 +112,7 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
             if (error) throw error;
             services++;
           } catch (e) {
-            errors.push(`Service "${String((svc as { name?: unknown }).name ?? "")}": ${e instanceof Error ? e.message : "Failed"}`);
+            errors.push(`Service "${String((svc as { name?: unknown }).name ?? "")}": ${toErrorMessage(e, "Failed")}`);
           }
         }
       }
@@ -147,7 +151,7 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
             if (error) throw error;
             workEntries++;
           } catch (e) {
-            errors.push(`Work entry: ${e instanceof Error ? e.message : "Failed"}`);
+            errors.push(`Work entry: ${toErrorMessage(e, "Failed")}`);
           }
         }
       }
@@ -178,7 +182,7 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
             if (error) throw error;
             periods++;
           } catch (e) {
-            errors.push(`Period "${String((bp as { periodLabel?: unknown }).periodLabel ?? "")}": ${e instanceof Error ? e.message : "Failed"}`);
+            errors.push(`Period "${String((bp as { periodLabel?: unknown }).periodLabel ?? "")}": ${toErrorMessage(e, "Failed")}`);
           }
         }
       }
@@ -227,7 +231,7 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
             if (error) throw error;
             invoices++;
           } catch (e) {
-            errors.push(`Invoice "${String((inv as { number?: unknown }).number ?? "")}": ${e instanceof Error ? e.message : "Failed"}`);
+            errors.push(`Invoice "${String((inv as { number?: unknown }).number ?? "")}": ${toErrorMessage(e, "Failed")}`);
           }
         }
       }
@@ -261,7 +265,7 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
             if (error) throw error;
             payments++;
           } catch (e) {
-            errors.push(`Payment "${String((pay as { number?: unknown }).number ?? "")}": ${e instanceof Error ? e.message : "Failed"}`);
+            errors.push(`Payment "${String((pay as { number?: unknown }).number ?? "")}": ${toErrorMessage(e, "Failed")}`);
           }
         }
       }
@@ -283,7 +287,7 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
         toast.warning(`Import finished with ${errors.length} issue${errors.length > 1 ? "s" : ""}`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Import failed");
+      toast.error(toErrorMessage(err, "Import failed"));
     } finally {
       setBusy(false);
     }
@@ -300,12 +304,20 @@ export default function ImportClientBillingModal({ open, onClose, actor }: Props
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/50" onClick={onClose}>
-      <div className="paper-card w-full max-w-lg max-h-[90dvh] flex flex-col p-6 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="paper-card w-full max-w-lg max-h-[90dvh] flex flex-col p-6 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between">
-          <h3 className="font-display text-lg font-bold flex items-center gap-2">
+          <h3 id={titleId} className="font-display text-lg font-bold flex items-center gap-2">
             <Upload className="w-5 h-5" /> Import client billing data
           </h3>
-          <button onClick={onClose} className="btn btn-ghost h-8 w-8 p-0" aria-label="Close">
+          <button onClick={onClose} className="btn btn-ghost h-8 w-8 p-0 tap-target" aria-label="Close">
             <X className="w-4 h-4" />
           </button>
         </div>

@@ -24,7 +24,7 @@ export function useBankDeposits(fromDate?: string, toDate?: string) {
       if (error) throw error;
       return (data || []).map(mapBankDeposit);
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
   });
 }
 

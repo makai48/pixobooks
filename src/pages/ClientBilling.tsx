@@ -26,6 +26,7 @@ import {
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
+import { toErrorMessage } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useSales } from "@/hooks/useSales";
@@ -536,15 +537,7 @@ export default function ClientBilling() {
  * ============================================================ */
 
 function describeError(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (err && typeof err === "object") {
-    const e = err as { message?: unknown; details?: unknown; hint?: unknown };
-    const text = [e.message, e.details, e.hint]
-      .filter((v): v is string => typeof v === "string" && v.length > 0)
-      .join(" — ");
-    if (text) return text;
-  }
-  return String(err);
+  return toErrorMessage(err, String(err ?? "Unknown error"));
 }
 
 function resolveRange(
@@ -1113,7 +1106,7 @@ function WorkTab({
       toast.success(v ? "Validated" : "Un-validated");
       setSelected(new Set());
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Validation failed");
+      toast.error(toErrorMessage(e, "Validation failed"));
     }
   };
 
@@ -1760,7 +1753,7 @@ function OfficerBreakdownModal({
             <button onClick={doExport} className="btn btn-outline h-8 text-xs">
               CSV
             </button>
-            <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+            <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1952,7 +1945,7 @@ function ClientModal({
       toast.success(client ? "Updated" : "Created");
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      toast.error(toErrorMessage(err, "Save failed"));
     }
   };
 
@@ -1968,7 +1961,7 @@ function ClientModal({
               {client ? client.name : "New client"}
             </h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -2385,7 +2378,7 @@ function ServicesModal({
             </div>
             <h2 className="font-display text-lg font-bold">Services &amp; prices</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -2418,7 +2411,7 @@ function ServicesModal({
                   ariaLabel="Service price"
                 />
               </div>
-              <button onClick={add} className="btn btn-primary h-9">
+              <button onClick={add} className="btn btn-primary h-9" aria-label="Add service" title="Add service">
                 <Plus className="w-4 h-4" />
               </button>
             </div>
@@ -2677,7 +2670,7 @@ function WorkEntryModal({
             </div>
             <h2 className="font-display text-lg font-bold">Client work entry</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -2931,7 +2924,7 @@ function GenerateMonthlyNowModal({
         toast.info(`No work entries for ${res.periodLabel}.`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Generation failed");
+      toast.error(toErrorMessage(err, "Generation failed"));
     }
   };
 
@@ -2945,7 +2938,7 @@ function GenerateMonthlyNowModal({
             </div>
             <h2 className="font-display text-lg font-bold">Generate monthly invoices</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -3087,7 +3080,7 @@ function GenerateInvoiceModal({
             </div>
             <h2 className="font-display text-lg font-bold">Review {label} bill</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -3278,7 +3271,7 @@ function InvoiceViewModal({
             <button onClick={doPrint} className="btn btn-ghost h-9 w-9 p-0" title="Print">
               <Printer className="w-4 h-4" />
             </button>
-            <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+            <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -3656,7 +3649,7 @@ function PaymentModal({
             </div>
             <h2 className="font-display text-lg font-bold">Record payment</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -3801,7 +3794,7 @@ function OutstandingInvoiceModal({
             </div>
             <h2 className="font-display text-lg font-bold">Outstanding balance invoice</h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -3899,7 +3892,7 @@ function ClientDetailModal({
               {client.name}
             </h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-9 w-9 p-0 tap-target">
             <X className="w-4 h-4" />
           </button>
         </div>

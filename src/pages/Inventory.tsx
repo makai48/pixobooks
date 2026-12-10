@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import {
   Plus,
   Search,
@@ -15,19 +15,23 @@ import { useUnitConversions } from "@/hooks/useUnitConversions";
 import { useUoms } from "@/hooks/useUoms";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
-import { cn, formatCurrency, formatMoney } from "@/lib/utils";
+import { cn, formatCurrency, formatMoney, formatQuantity } from "@/lib/utils";
 import { computeItemCost, producibleFromBOM } from "@/lib/pos";
 import { marginPercent, saleUnitCost } from "@/lib/itemPricing";
 import { stockInSaleUnit } from "@/lib/stockDisplay";
 import { tracksStock } from "@/lib/itemKind";
 import { ITEM_TYPE_META, type Item, type ItemType } from "@/types";
-import ItemModal from "@/components/features/inventory/ItemModal";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
 import GlassSelect from "@/components/ui/GlassSelect";
 import MoneyText from "@/components/ui/MoneyText";
+import QueryErrorState from "@/components/common/QueryErrorState";
 import StatCard from "@/components/ui/StatCard";
 
 type Tab = "all" | ItemType | "low";
+
+const ItemModal = lazy(
+  () => import("@/components/features/inventory/ItemModal"),
+);
 
 const TYPE_SHORT: Record<ItemType, string> = {
   product: "PROD",
@@ -39,7 +43,7 @@ const TYPE_SHORT: Record<ItemType, string> = {
 export default function Inventory() {
   const { can } = useAuth();
   const canEdit = can("inventory.edit");
-  const { data: items = [], isLoading } = useItems();
+  const { data: items = [], isLoading, isError, error, refetch } = useItems();
   const { data: settings } = useShopSettings();
   // Needed to read a cost stored in one unit against a price in another.
   const { data: conversions = [] } = useUnitConversions();
@@ -259,6 +263,12 @@ export default function Inventory() {
 
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute">Loading...</div>
+      ) : isError ? (
+        <QueryErrorState
+          error={error}
+          onRetry={() => refetch()}
+          title="Inventory could not be loaded"
+        />
       ) : items.length === 0 ? (
         <div className="paper-card p-6 md:p-10 text-center">
           <div className="font-display font-bold text-lg">Empty catalog</div>
@@ -370,16 +380,16 @@ export default function Inventory() {
                         <td className="p-3 text-right num">
                           {stockView ? (
                             <span className={cn(low && "text-danger font-semibold")}>
-                              {`${stockView.whole.toLocaleString()} ${stockView.unit}`}
+                              {`${formatQuantity(stockView.whole)} ${stockView.unit}`}
                               {stockView.remainder > 0 && (
                                 <span className="block text-[10px] text-ink-mute font-normal">
-                                  {`${stockView.remainder.toLocaleString()} ${stockView.remainderUnit}`}
+                                  {`${formatQuantity(stockView.remainder)} ${stockView.remainderUnit}`}
                                 </span>
                               )}
                             </span>
                           ) : isProductWithBom ? (
-                            <span className={cn(producible.qty === 0 && "text-warning font-semibold")}>
-                              {`${producible.qty.toLocaleString()} ${it.baseUnit}`}
+                            <span className={cn(producible.qty === 0 && "text-warning-ink font-semibold")}>
+                              {`${formatQuantity(producible.qty)} ${it.baseUnit}`}
                             </span>
                           ) : (
                             <span className="text-ink-mute">Made to order</span>
@@ -484,13 +494,13 @@ export default function Inventory() {
                     uoms,
                   });
                   const stockText = stocked
-                    ? `${stockView.whole.toLocaleString()} ${stockView.unit}${
+                    ? `${formatQuantity(stockView.whole)} ${stockView.unit}${
                         stockView.remainder > 0
-                          ? ` · ${stockView.remainder.toLocaleString()} ${stockView.remainderUnit}`
+                          ? ` · ${formatQuantity(stockView.remainder)} ${stockView.remainderUnit}`
                           : ""
                       }`
                     : isProductWithBom
-                    ? `${producible.qty.toLocaleString()} ${it.baseUnit}`
+                    ? `${formatQuantity(producible.qty)} ${it.baseUnit}`
                     : "—";
                   const amount = meta.sellable ? it.price : cost;
                   return (
@@ -529,7 +539,7 @@ export default function Inventory() {
                             className={cn(
                               "num ml-auto shrink-0",
                               low && "text-danger font-bold",
-                              isProductWithBom && producible.qty === 0 && "text-warning font-bold"
+                              isProductWithBom && producible.qty === 0 && "text-warning-ink font-bold"
                             )}
                           >
                             {stockText}
@@ -566,7 +576,9 @@ export default function Inventory() {
       )}
 
       {modalOpen && (
-        <ItemModal item={editItem} cloneFrom={cloneFrom} onClose={closeModal} />
+        <Suspense fallback={null}>
+          <ItemModal item={editItem} cloneFrom={cloneFrom} onClose={closeModal} />
+        </Suspense>
       )}
     </div>
   );

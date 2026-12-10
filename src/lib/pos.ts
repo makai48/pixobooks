@@ -20,6 +20,27 @@ export type Totals = {
   total: number;
 };
 
+export function maxLoyaltyRedeemPoints(
+  lines: SaleLine[],
+  orderDiscountPct: number,
+  loyalty: Settings["loyalty"],
+): number {
+  const dollarPerPoint = Number(loyalty.dollarPerPoint || 0);
+  if (!loyalty.enabled || !(dollarPerPoint > 0)) return 0;
+  const subtotal = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
+  const lineDiscount = lines.reduce(
+    (s, l) => s + l.qty * l.unitPrice * (l.discountPct / 100),
+    0,
+  );
+  const afterLine = Math.max(0, subtotal - lineDiscount);
+  const orderValue =
+    afterLine * Math.max(0, Math.min(100, orderDiscountPct)) / 100;
+  return Math.max(
+    0,
+    Math.floor(Math.max(0, afterLine - orderValue) / dollarPerPoint),
+  );
+}
+
 export function computeTotals(
   lines: SaleLine[],
   orderDiscountPct: number,

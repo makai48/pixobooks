@@ -89,10 +89,14 @@ export function fitControlWidths(root: RootElement = document): number {
 }
 
 let resizeTimer: number | null = null;
+let stopWatch: (() => void) | null = null;
 
-/** Start watching. Idempotent — safe to call more than once. */
-export function startFitControlWidths(root: RootElement = document): void {
-  if (typeof window === "undefined") return;
+/** Start watching. Idempotent — safe to call more than once. Returns a disposer
+ *  so a page that mounts the measurer can remove its listener on unmount; a
+ *  listener per Settings visit leaked the old nodes' closures. */
+export function startFitControlWidths(root: RootElement = document): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (stopWatch) return stopWatch;
 
   // Immediate pass, then again once fonts have settled.
   fitControlWidths(root);
@@ -102,10 +106,19 @@ export function startFitControlWidths(root: RootElement = document): void {
   // Fonts load async; re-measure shortly after.
   window.setTimeout(() => fitControlWidths(root), 300);
 
-  window.addEventListener("resize", () => {
+  const onResize = () => {
     if (resizeTimer !== null) window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => fitControlWidths(root), 120);
-  });
+  };
+  window.addEventListener("resize", onResize);
+
+  stopWatch = () => {
+    window.removeEventListener("resize", onResize);
+    if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+    resizeTimer = null;
+    stopWatch = null;
+  };
+  return stopWatch;
 }
 
 /** Expose for React components to re-measure after they change their markup. */

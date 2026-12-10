@@ -140,6 +140,16 @@ describe("buildSaleWrite", () => {
     expect(b.loyaltyEarned).toBeGreaterThan(0);
   });
 
+  it("caps loyalty redemption at the discounted basket value", () => {
+    const b = buildSaleWrite({
+      ...input,
+      customerId: "6f1c2a94-7d3e-4a51-9c2b-8e4f0a1d5b77",
+      loyaltyRedeemPoints: 100000,
+    });
+    expect(b.salePayload.loyalty_redeemed).toBe(8100);
+    expect(b.salePayload.total).toBe(0);
+  });
+
   it("preserves a stamped number verbatim across builds (offline/replay)", () => {
     const stamped = stampCheckoutInput(input);
     expect(stamped.documentNumber).toMatch(/^RPB-[A-Z]\d{6}[A-Z]\d{6}[A-Z]$/);

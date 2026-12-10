@@ -6,6 +6,7 @@ import { currentBusinessId } from "./tenant";
 import type { QueueOperationType } from "./offlineQueue";
 import type { CheckoutInput } from "@/hooks/useSales";
 import type { StockAdjustmentInput } from "@/hooks/useStockAdjustments";
+import { toErrorMessage } from "@/lib/utils";
 
 // Direct Supabase executors for the sync engine (non-React context).
 // Queue payloads are untyped JSON by nature — one centralized escape hatch.
@@ -250,7 +251,7 @@ async function processOperation(op: { type: QueueOperationType; payload: unknown
     const result = await executor(op.payload as Record<string, unknown>);
     return { success: true, serverId: result.id };
   } catch (err) {
-    const error = err instanceof Error ? err.message : "Unknown error";
+    const error = toErrorMessage(err, "Unknown error");
     // Check for conflicts (e.g., version mismatch, duplicate key)
     if (error.includes("duplicate") || error.includes("conflict")) {
       return { success: false, error: "conflict" };

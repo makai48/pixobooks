@@ -10,6 +10,7 @@ import { useShopSettings } from "@/hooks/useShopSettings";
 import { canAddBranch, getPlanLimits } from "@/lib/billing";
 import { upgradeToast } from "@/components/billing/UpgradePrompt";
 import { SField } from "./fields";
+import { toErrorMessage } from "@/lib/utils";
 
 function BranchManager({ onNotice }: { onNotice?: (msg: string) => void }) {
   const { data: branches = [], isLoading } = useBranches();
@@ -29,7 +30,7 @@ function BranchManager({ onNotice }: { onNotice?: (msg: string) => void }) {
       setName("");
       onNotice?.("Branch created");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create branch");
+      toast.error(toErrorMessage(err, "Could not create branch"));
     }
   };
 
@@ -41,7 +42,7 @@ function BranchManager({ onNotice }: { onNotice?: (msg: string) => void }) {
       await del.mutateAsync(id);
       onNotice?.("Branch deleted");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not delete branch");
+      toast.error(toErrorMessage(err, "Could not delete branch"));
     }
   };
 

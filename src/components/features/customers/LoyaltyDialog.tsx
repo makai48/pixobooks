@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { X, Gift, Plus, Minus } from "lucide-react";
 import type { Customer } from "@/types";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 export default function LoyaltyDialog({
   customer,
@@ -14,20 +15,34 @@ export default function LoyaltyDialog({
   const [mode, setMode] = useState<"add" | "remove">("add");
   const [amount, setAmount] = useState(10);
   const [notes, setNotes] = useState("");
+  const titleId = useId();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   return (
     <div className="fixed inset-0 z-50 bg-ink/40 flex items-end md:items-center justify-center p-0 md:p-4 animate-fade-in">
-      <div className="paper-card w-full max-w-sm overflow-hidden max-h-[94dvh] md:max-h-[92vh] flex flex-col rounded-t-2xl md:rounded-xl">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="paper-card w-full max-w-sm overflow-hidden max-h-[94dvh] md:max-h-[92vh] flex flex-col rounded-t-2xl md:rounded-xl"
+      >
         <div className="px-2.5 py-2 md:p-4 border-b flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <div className="text-[8px] md:text-[10px] uppercase tracking-wide md:tracking-widest text-ink-mute">
               Loyalty adjustment
             </div>
-            <h2 className="font-display text-base md:text-xl font-bold truncate">
+            <h2 id={titleId} className="font-display text-base md:text-xl font-bold truncate">
               {customer.name}
             </h2>
           </div>
-          <button onClick={onClose} className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0">
+          <button
+            onClick={onClose}
+            className="btn btn-outline btn-sm h-7 w-7 p-0 shrink-0"
+            aria-label="Close loyalty adjustment"
+            title="Close"
+          >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>

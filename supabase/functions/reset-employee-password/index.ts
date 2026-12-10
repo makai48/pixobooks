@@ -25,6 +25,7 @@
 // sign in.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
+import { canManageMember } from "../_shared/authorization.ts";
 
 // CORS headers are inlined instead of imported from `../_shared/cors.ts` so the
 // function is a single self-contained file: the Supabase Dashboard editor only
@@ -48,8 +49,8 @@ Deno.serve(async (req: Request) => {
     const token = authHeader.replace("Bearer ", "");
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    const anonKey = readApiKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_PUBLISHABLE_KEY");
+    const serviceKey = readApiKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", "SUPABASE_SECRET_KEY");
 
     const caller = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
@@ -109,6 +110,10 @@ Deno.serve(async (req: Request) => {
       }
       targetUserId = prof.id;
       targetName = prof.username || email;
+    }
+    const authorization = await canManageMember(admin, user.id, targetUserId);
+    if (!authorization.allowed) {
+      return json({ error: "You cannot approve this password reset" }, 403);
     }
 
     // 3. Generate new temp password and reset auth password via SQL RPC
@@ -247,6 +252,22 @@ function json(body: unknown, status = 200) {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
+}
+
+function readApiKey(legacyName: string, pluralName: string, singularName: string): string {
+  const legacy = Deno.env.get(legacyName);
+  if (legacy) return legacy;
+  const plural = Deno.env.get(pluralName);
+  if (plural) {
+    try {
+      const parsed = JSON.parse(plural);
+      const value = parsed?.default ?? Object.values(parsed ?? {})[0];
+      if (typeof value === "string" && value) return value;
+    } catch {
+      // Fall through.
+    }
+  }
+  return Deno.env.get(singularName) ?? "";
 }
 
 /**

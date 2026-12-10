@@ -7,11 +7,12 @@ import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
 import GlassSelect from "@/components/ui/GlassSelect";
 import StatCard from "@/components/ui/StatCard";
+import QueryErrorState from "@/components/common/QueryErrorState";
 import { download, formatCurrency, formatDate, formatMoney } from "@/lib/utils";
 
 export default function PayrollHistoryPage() {
   const { can, isAppAdmin } = useAuth();
-  const { entries, isLoading } = usePayrollHistory();
+  const { entries, isLoading, isError, error, refetch } = usePayrollHistory();
   const { data: settings } = useShopSettings();
   const [q, setQ] = useState("");
   const [year, setYear] = useState<string>(new Date().getFullYear().toString());
@@ -179,6 +180,17 @@ export default function PayrollHistoryPage() {
                   <tr>
                     <td colSpan={4} className="p-6 md:p-8 text-center text-ink-mute">
                       Loading...
+                    </td>
+                  </tr>
+                ) : isError ? (
+                  <tr>
+                    <td colSpan={4} className="p-0">
+                      <QueryErrorState
+                        error={error}
+                        onRetry={() => refetch()}
+                        title="Payroll history could not be loaded"
+                        className="border-0"
+                      />
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (

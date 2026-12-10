@@ -5,7 +5,6 @@
 // transaction as the append, so on-hand can always be re-derived from the
 // ledger. Movements are signed: negative = issue (sale, return to supplier),
 // positive = receipt (PO, void, correction).
-import { supabase } from "./supabase";
 import { stockDeltasForLines, restoreStock } from "./pos";
 import { currentBusinessId } from "./tenant";
 import type { Item, Sale, SaleLine, UnitConversion } from "@/types";
@@ -55,26 +54,6 @@ export function movementPayload(movements: StockMovementInput[]) {
       actor_name: m.actorName ?? null,
       reason: m.reason ?? null,
     }));
-}
-
-/** Post movements atomically through the authoritative ledger RPC. */
-export async function postStockMovements(
-  movements: StockMovementInput[],
-  opts?: { apply?: boolean }
-): Promise<void> {
-  const apply = opts?.apply !== false;
-  const rows = movements.filter((m) => Number.isFinite(m.qtyBase) && m.qtyBase !== 0);
-  if (rows.length === 0) return;
-
-  const payload = movementPayload(rows);
-
-  const { error } = await supabase.rpc("post_stock_movements", {
-    p_movements: payload,
-    p_apply: apply,
-  });
-  if (!error) return;
-
-  throw error;
 }
 
 /** Sale checkout: one negative movement per affected item (BOM exploded). */

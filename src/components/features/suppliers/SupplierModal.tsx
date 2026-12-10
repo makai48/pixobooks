@@ -25,6 +25,7 @@ import AuthModal from "@/components/auth/AuthModal";
 import AuthField from "@/components/auth/AuthField";
 import "@/styles/sheet.css";
 import type { SupplierItem, SupplierRecord } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
 
 type Draft = {
   name: string;
@@ -132,7 +133,7 @@ export default function SupplierModal({
       setForm((f) => ({ ...f, avatarUrl: url }));
       toast.success("Photo attached");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upload failed");
+      toast.error(toErrorMessage(err, "Upload failed"));
     } finally {
       setUploading(false);
     }
@@ -159,7 +160,7 @@ export default function SupplierModal({
       onSaved?.(saved);
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      toast.error(toErrorMessage(err, "Save failed"));
     }
   };
 

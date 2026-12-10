@@ -45,7 +45,7 @@ export default defineConfig({
   },
 
   build: {
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 500,
     rollupOptions: {
       output: {
         manualChunks: {
@@ -55,6 +55,7 @@ export default defineConfig({
             "react-router-dom",
             "@tanstack/react-query",
           ],
+          supabase: ["@supabase/supabase-js"],
         },
       },
     },

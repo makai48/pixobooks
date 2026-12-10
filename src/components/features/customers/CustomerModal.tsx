@@ -15,6 +15,7 @@ import AuthModal from "@/components/auth/AuthModal";
 import AuthField from "@/components/auth/AuthField";
 import "@/styles/sheet.css";
 import type { Customer } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
 
 /**
  * Add / edit customer sheet.
@@ -61,7 +62,7 @@ export default function CustomerModal({
       const url = await processImageFile(file, "customers");
       setForm((f) => ({ ...f, avatarUrl: url }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upload failed");
+      toast.error(toErrorMessage(err, "Upload failed"));
     } finally {
       setUploading(false);
     }
@@ -83,7 +84,7 @@ export default function CustomerModal({
       if (!customer && onCreated && saved) onCreated(saved);
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      toast.error(toErrorMessage(err, "Save failed"));
     }
   };
 

@@ -23,6 +23,10 @@
 // to return a password that cannot sign in.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
+import {
+  requireBusinessManager,
+  roleRank,
+} from "../_shared/authorization.ts";
 
 // CORS headers are inlined instead of imported from `../_shared/cors.ts` so the
 // function is a single self-contained file: the Supabase Dashboard editor only
@@ -36,7 +40,6 @@ const corsHeaders = {
 };
 
 const DEFAULT_STAFF_PERMISSIONS = ["pos.sell", "inventory.view"];
-const ADMIN_EMAIL = "me.makai48@gmail.com";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -49,10 +52,10 @@ Deno.serve(async (req: Request) => {
     const token = authHeader.replace("Bearer ", "");
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    const anonKey = readApiKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_PUBLISHABLE_KEY");
+    const serviceKey = readApiKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", "SUPABASE_SECRET_KEY");
 
-    // Verify caller is authenticated
+    // Verify caller is authenticated.
     const caller = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     });
@@ -81,32 +84,36 @@ Deno.serve(async (req: Request) => {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return json({ error: "A valid email address is required" }, 400);
     }
-    if (email === ADMIN_EMAIL) {
-      return json({ error: "The app admin account is not invitable" }, 400);
-    }
-
-    // The caller may only add staff to a business they manage. RLS on
-    // business_members lets members read their own row.
-    if (businessId) {
-      const { data: membership, error: memErr } = await caller
-        .from("business_members")
-        .select("role")
-        .eq("business_id", businessId)
-        .eq("user_id", user.id)
-        .maybeSingle();
-      if (memErr) throw new Error(`Membership check failed: ${memErr.message}`);
-      if (!membership || !["owner", "manager"].includes(String(membership.role))) {
-        return json({ error: "You cannot invite staff to this business" }, 403);
-      }
-    }
+    if (!businessId) return json({ error: "businessId is required" }, 400);
 
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    const membership = await requireBusinessManager(admin, user.id, businessId);
+    const requestedRole = role.toLowerCase();
+    const normalizedRole =
+      requestedRole === "admin" ? "Admin" :
+      requestedRole === "manager" ? "Manager" : "Staff";
+    if (requestedRole === "owner" || roleRank(normalizedRole) >= roleRank(membership.role)) {
+      return json({ error: "You cannot invite an equal-or-higher workspace role" }, 403);
+    }
+    const allowedPermissions = Array.isArray(permissions)
+      ? permissions.filter((permission) => typeof permission === "string")
+      : DEFAULT_STAFF_PERMISSIONS;
+    const safePermissions =
+      roleRank(membership.role) >= 3
+        ? allowedPermissions
+        : DEFAULT_STAFF_PERMISSIONS;
 
     const tempPassword = generateSecurePassword();
     const expiresAt = new Date(Date.now() + expirationHours * 3600 * 1000).toISOString();
-    const metadata = { username: name, display_name: name, full_name: fullName, role, permissions };
+    const metadata = {
+      username: name,
+      display_name: name,
+      full_name: fullName,
+      role: normalizedRole,
+      permissions: safePermissions,
+    };
 
     // Detect any pre-existing profile so we can clean it up if it's
     // orphaned (points to a different auth.users id than we're about
@@ -216,8 +223,8 @@ Deno.serve(async (req: Request) => {
           username: name,
           display_name: name,
           full_name: fullName,
-          role,
-          permissions,
+           role: normalizedRole,
+           permissions: safePermissions,
           phone,
           address,
           hire_date: hireDate,
@@ -246,7 +253,7 @@ Deno.serve(async (req: Request) => {
     // The tenant role must mirror the profile tier: Admin/Owner are privileged,
     // Manager gets manager rights, everyone else is staff.
     if (businessId) {
-      const tier = role.trim().toLowerCase();
+      const tier = normalizedRole.trim().toLowerCase();
       const memberRole =
         tier === "owner" ? "owner" : tier === "admin" ? "admin" : tier === "manager" ? "manager" : "staff";
       const { error: memberErr } = await admin
@@ -321,6 +328,22 @@ Deno.serve(async (req: Request) => {
     return json({ error: msg }, 500);
   }
 });
+
+function readApiKey(legacyName: string, pluralName: string, singularName: string): string {
+  const legacy = Deno.env.get(legacyName);
+  if (legacy) return legacy;
+  const plural = Deno.env.get(pluralName);
+  if (plural) {
+    try {
+      const parsed = JSON.parse(plural);
+      const value = parsed?.default ?? Object.values(parsed ?? {})[0];
+      if (typeof value === "string" && value) return value;
+    } catch {
+      // Fall through to the singular key.
+    }
+  }
+  return Deno.env.get(singularName) ?? "";
+}
 
 /**
  * Attempt a real password grant against GoTrue and revoke the session.

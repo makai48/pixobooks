@@ -10,6 +10,7 @@ import {
   useUnreadCount,
 } from "@/hooks/useNotifications";
 import { kindMeta } from "@/lib/notifications/catalog";
+import { trapTabKey } from "@/lib/useDialogA11y";
 import NotificationRow from "./NotificationRow";
 import type { AppNotification } from "@/lib/notifications/types";
 import "./notifications.css";
@@ -58,7 +59,9 @@ export default function NotificationBell() {
       if (event.key === "Escape") {
         setOpen(false);
         buttonRef.current?.focus();
+        return;
       }
+      if (panelRef.current) trapTabKey(panelRef.current, event);
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -94,7 +97,7 @@ export default function NotificationBell() {
   const panel = (
     <>
       {isMobile && <div className="nt-scrim" onClick={() => setOpen(false)} />}
-      <div className="nt-popover" role="dialog" aria-label="Notifications" ref={panelRef}>
+      <div className="nt-popover" role="dialog" aria-modal="true" aria-label="Notifications" ref={panelRef}>
         <div className="nt-popover-head">
           <span className="nt-popover-title">Notifications</span>
           <span className="nt-popover-count">

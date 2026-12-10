@@ -18,6 +18,7 @@ import {
   type WipeScopeKey,
 } from "@/lib/wipe";
 import GlassSelect from "@/components/ui/GlassSelect";
+import { toErrorMessage } from "@/lib/utils";
 
 type Phase = "idle" | "running" | "done" | "error";
 
@@ -87,7 +88,7 @@ export default function WipeDataPanel({ actor }: { actor?: WipeActor }) {
         );
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not delete data";
+      const message = toErrorMessage(err, "Could not delete data");
       setError(message);
       setPhase("error");
       setConfirming(false);
@@ -251,7 +252,7 @@ export default function WipeDataPanel({ actor }: { actor?: WipeActor }) {
               <button
                 type="button"
                 onClick={closeConfirm}
-                className="picker-close"
+                className="picker-close tap-target"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />

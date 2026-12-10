@@ -18,7 +18,7 @@ export function useSuppliers() {
       if (error) throw error;
       return (data || []).map(mapSupplier);
     },
-    refetchInterval: POLL.catalog,
+    refetchInterval: POLL.off,
   });
 }
 

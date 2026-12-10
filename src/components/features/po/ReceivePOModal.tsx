@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { X, PackageCheck, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { useReceivePO } from "@/hooks/usePurchaseOrders";
@@ -6,10 +6,12 @@ import { useShopSettings } from "@/hooks/useShopSettings";
 import { useItems } from "@/hooks/useItems";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
 import { useUoms } from "@/hooks/useUoms";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatQuantity } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
 import { convertQuantity, relatedUoms, validateTransactionQty } from "@/lib/uom";
 import type { POLine, PurchaseOrder } from "@/types";
+import { toErrorMessage } from "@/lib/utils";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 type Props = {
   po: PurchaseOrder;
@@ -27,6 +29,8 @@ type Props = {
 export default function ReceivePOModal({ po, onClose }: Props) {
   const { data: settings } = useShopSettings();
   const { data: items = [] } = useItems();
+  const titleId = useId();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
   const { data: conversions = [] } = useUnitConversions();
   const { data: uoms = [] } = useUoms();
   const receive = useReceivePO();
@@ -127,23 +131,30 @@ export default function ReceivePOModal({ po, onClose }: Props) {
       );
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Receive failed");
+      toast.error(toErrorMessage(err, "Receive failed"));
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-4 animate-fade-in">
-      <div className="paper-card w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="paper-card w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden"
+      >
         <div className="p-5 border-b flex items-center justify-between">
           <div className="min-w-0">
             <div className="text-[11px] uppercase tracking-widest text-ink-mute">
               Receive delivery
             </div>
-            <h2 className="font-display text-xl font-bold truncate">
+            <h2 id={titleId} className="font-display text-xl font-bold truncate">
               {po.number} · {po.vendor}
             </h2>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0">
+          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0" aria-label="Close receive delivery" title="Close">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -185,15 +196,15 @@ export default function ReceivePOModal({ po, onClose }: Props) {
                         )}
                       </td>
                       <td className="p-2 text-right num text-ink-mute">
-                        {ordered.toLocaleString()}
+                        {formatQuantity(ordered)}
                         {already > 0 && (
                           <div className="text-[9px] text-success font-semibold">
-                            {already.toLocaleString()} received
+                            {formatQuantity(already)} received
                           </div>
                         )}
                         {already > 0 && (
                           <div className="text-[9px] text-ink-mute">
-                            {remaining.toLocaleString()} left
+                            {formatQuantity(remaining)} left
                           </div>
                         )}
                       </td>

@@ -199,19 +199,32 @@ export function useReceivePO() {
       // Prepare cost updates. The database RPC applies these together with
       // the PO and stock movements while holding the PO lock.
       const costUpdates: { item_id: string; cost: number }[] = [];
+      const materialIds = [
+        ...new Set(
+          deltas
+            .filter(({ line, delta }) => Boolean(line.materialId) && delta > 0)
+            .map(({ line }) => line.materialId as string),
+        ),
+      ];
+      const { data: materials, error: materialsError } = materialIds.length
+        ? await supabase
+            .from("items")
+            .select("id, stock, cost")
+            .in("id", materialIds)
+        : { data: [], error: null };
+      if (materialsError) throw materialsError;
+      const materialsById = new Map(
+        (materials || []).map((material) => [String(material.id), material]),
+      );
+      const { averageInventoryCost } = await import("@/lib/uom");
       for (const { line, delta } of deltas) {
         if (!line.materialId || delta <= 0) continue;
-        const { data: mat } = await supabase
-          .from("items")
-          .select("stock, cost")
-          .eq("id", line.materialId)
-          .single();
+        const mat = materialsById.get(String(line.materialId));
         if (mat) {
           const derived =
             typeof line.derivedUnitCost === "number" && Number.isFinite(line.derivedUnitCost)
               ? line.derivedUnitCost
               : null;
-          const { averageInventoryCost } = await import("@/lib/uom");
           costUpdates.push({
             item_id: line.materialId,
             cost:
