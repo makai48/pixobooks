@@ -1,6 +1,7 @@
 import ImportDataModal, {
   type ImportBackupActor,
 } from "@/components/features/settings/ImportDataModal";
+import BackupManager from "@/components/features/settings/BackupManager";
 import WipeDataPanel from "@/components/features/settings/WipeDataPanel";
 import { Section } from "../fields";
 import { useSettings } from "../settingsContext";
@@ -19,7 +20,12 @@ export default function ExportSection() {
           title="10. Import &amp; Backup"
           desc="Bring data in from a JSON export, send any dataset out, or erase app data permanently"
         >
-          {canExport && <ImportDataModal variant="inline" actor={actor} />}
+          {canExport && (
+            <>
+              <ImportDataModal variant="inline" actor={actor} />
+              <BackupManager actor={actor} />
+            </>
+          )}
           {canWipe && <WipeDataPanel actor={actor} />}
         </Section>
       )}

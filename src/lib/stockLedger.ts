@@ -16,7 +16,8 @@ export type StockMovementSource =
   | "po_return"
   | "adjustment"
   | "stocktake"
-  | "opening";
+  | "opening"
+  | "uom_transfer";
 
 export type StockMovementInput = {
   itemId: string;

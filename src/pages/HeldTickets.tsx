@@ -121,7 +121,7 @@ export default function HeldTickets() {
 
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
-      ) : isError ? (
+      ) : isError && tickets.length === 0 ? (
         <QueryErrorState
           error={error}
           onRetry={() => refetch()}

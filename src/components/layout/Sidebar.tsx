@@ -92,7 +92,7 @@ export default function Sidebar({ onNavigate, collapsed, onToggleCollapse }: Pro
       title: "Finance",
       items: [
         { to: "/expenses", label: "Expenses", icon: Wallet, perm: "expenses.view" },
-        { to: "/financial-statements", label: "Financial Statements", icon: Landmark, perm: "finance.view", anyPerm: ["finance.cashbook.view", "finance.bank.view", "finance.bank.manage", "finance.bank.delete", "finance.pnl.view", "finance.orders.view", "finance.orders.manage", "finance.orders.delete"] },
+        { to: "/financial-statements", label: "Financial Statements", icon: Landmark, perm: "finance.view", anyPerm: ["finance.cashbook.view", "finance.bank.view", "finance.bank.manage", "finance.bank.delete", "finance.pnl.view", "finance.vat.view", "finance.orders.view", "finance.orders.manage", "finance.orders.delete"] },
         { to: "/statistics", label: "Statistics", icon: BarChart3, perm: "stats.view" },
       ],
     },

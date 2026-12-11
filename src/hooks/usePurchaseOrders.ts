@@ -21,7 +21,9 @@ export function usePurchaseOrders() {
       for (let offset = 0; offset < 1000000; offset += 1000) {
         let q = supabase
           .from("purchase_orders")
-          .select("*")
+          .select(
+            "id,number,vendor,lines,subtotal,tax,total,status,expected_date,notes,created_by,created_by_name,created_at,updated_at,received_at,received_by,received_by_name,payment_status,payment_method,amount_paid,branch_id",
+          )
           .order("created_at", { ascending: false })
           .range(offset, offset + 999);
         if (businessId) q = q.eq("business_id", businessId);
@@ -49,6 +51,9 @@ export type POInput = {
   status?: POStatus;
   expectedDate?: string | null;
   notes?: string | null;
+  paymentStatus?: "unpaid" | "partial" | "paid" | null;
+  paymentMethod?: string | null;
+  amountPaid?: number;
   createdBy?: string | null;
   createdByName?: string;
 };
@@ -92,6 +97,9 @@ export function useUpsertPO() {
         status: po.status || "draft",
         expected_date: po.expectedDate || null,
         notes: po.notes || null,
+        payment_status: po.paymentStatus || "unpaid",
+        payment_method: po.paymentMethod || null,
+        amount_paid: Math.max(0, Number(po.amountPaid || 0)),
         updated_at: new Date().toISOString(),
       };
       if (po.id) {
@@ -165,7 +173,15 @@ export function useDeletePO() {
 export function useReceivePO() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, lines }: { id: string; lines: POLine[] }) => {
+    mutationFn: async ({
+      id,
+      lines,
+      settlement,
+    }: {
+      id: string;
+      lines: POLine[];
+      settlement: Record<string, unknown>;
+    }) => {
       const { data: current, error: readErr } = await supabase
         .from("purchase_orders")
         .select("status, lines, business_id, branch_id, received_at")
@@ -265,16 +281,20 @@ export function useReceivePO() {
         businessId: (current?.business_id as string | undefined) ?? null,
         branchId: (current?.branch_id as string | undefined) ?? null,
       });
-      const { error: receiveError } = await supabase.rpc("receive_purchase_order", {
-        p_po_id: id,
-        p_lines: normalized,
-        p_status: fullyReceived ? "received" : "ordered",
-        p_received_at: fullyReceived
-          ? new Date().toISOString()
-          : (current?.received_at as string | undefined) ?? new Date().toISOString(),
-        p_movements: movementPayload(movements),
-        p_cost_updates: costUpdates,
-      });
+      const { error: receiveError } = await supabase.rpc(
+        "receive_purchase_order_settled",
+        {
+          p_po_id: id,
+          p_lines: normalized,
+          p_status: fullyReceived ? "received" : "ordered",
+          p_received_at: fullyReceived
+            ? new Date().toISOString()
+            : (current?.received_at as string | undefined) ?? new Date().toISOString(),
+          p_movements: movementPayload(movements),
+          p_cost_updates: costUpdates,
+          p_settlement: settlement,
+        },
+      );
       if (receiveError) throw receiveError;
     },
     onSuccess: () => {

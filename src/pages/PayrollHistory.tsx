@@ -182,7 +182,7 @@ export default function PayrollHistoryPage() {
                       Loading...
                     </td>
                   </tr>
-                ) : isError ? (
+                ) : isError && entries.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="p-0">
                       <QueryErrorState

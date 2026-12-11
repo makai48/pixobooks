@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Info,
   Pencil,
+  ReceiptText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useSales } from "@/hooks/useSales";
@@ -47,9 +48,10 @@ import MoneyText from "@/components/ui/MoneyText";
 import type { StandingOrder, StandingOrderKind, StandingOrderFrequency, BankDeposit } from "@/types";
 import { MONTH_NAMES } from "@/types";
 import { EMPTY_DAY_FLOW, effectiveBankedToday } from "@/lib/cashLedger";
+import VatWorkbook from "@/components/features/finance/VatWorkbook";
 import "./financial-statements.css";
 
-type Tab = "cashbook" | "bank" | "pnl" | "orders";
+type Tab = "cashbook" | "bank" | "pnl" | "vat" | "orders";
 
 /** Tabs shown in Financial Statements, in order. Each one is gated by its own
  *  `finance.*.view` permission (see the component below). */
@@ -62,6 +64,7 @@ const FINANCE_TABS: {
   { k: "cashbook", label: "Cashbook", short: "Cash", icon: Banknote },
   { k: "bank", label: "Bank Statement", short: "Bank", icon: Landmark },
   { k: "pnl", label: "Profit & Loss", short: "P&L", icon: TrendingUp },
+  { k: "vat", label: "VAT Return", short: "VAT", icon: ReceiptText },
   { k: "orders", label: "Standing Orders & Loans", short: "Orders", icon: Repeat },
 ];
 
@@ -87,6 +90,7 @@ export default function FinancialStatements() {
     can("finance.bank.delete") ||
     can("finance.view");
   const canPnl = can("finance.pnl.view") || can("finance.view");
+  const canVat = can("finance.vat.view") || can("finance.pnl.view") || can("finance.view");
   const canOrders =
     can("finance.orders.view") ||
     can("finance.orders.manage") ||
@@ -106,9 +110,11 @@ export default function FinancialStatements() {
             ? canBank
             : t.k === "pnl"
               ? canPnl
-              : canOrders
+              : t.k === "vat"
+                ? canVat
+                : canOrders
       ),
-    [canCashbook, canBank, canPnl, canOrders]
+    [canCashbook, canBank, canPnl, canVat, canOrders]
   );
 
   const [tab, setTab] = useState<Tab>(() => allowedTabs[0]?.k ?? "cashbook");
@@ -314,7 +320,7 @@ export default function FinancialStatements() {
       {allowedTabs.length === 0 ? (
         <div className="paper-card p-6 text-center text-ink-mute text-sm">
           You do not have permission to view any finance statement. Ask an admin
-          for cashbook, bank, P&amp;L or orders access.
+          for cashbook, bank, P&amp;L, VAT or orders access.
         </div>
       ) : (
       <div className="paper-card overflow-hidden">
@@ -338,6 +344,7 @@ export default function FinancialStatements() {
           {tab === "pnl" && (
             <ProfitLoss revenue={revenue} cogs={cogs} gross={gross} expByCategory={expByCategory} totalExp={totalExp} net={net} currency={currency} />
           )}
+          {tab === "vat" && <VatWorkbook />}
           {tab === "orders" && (
             <StandingOrdersView
               orders={orders}
@@ -571,7 +578,7 @@ function DepositsList({ deposits, currency, canEdit, canDelete, onEdit }: {
               </button>
             )}
             {canDelete && (
-              <button onClick={() => confirm("Delete this deposit?") && del.mutate(d.id, { onSuccess: () => toast.success("Deleted") })} className="btn btn-ghost h-6 w-6 md:h-7 md:w-7 p-0 text-danger" title="Delete">
+              <button onClick={() => confirm("Delete this deposit?") && del.mutate(d.id, { onSuccess: () => toast.success("Deleted"), onError: (err) => toast.error(toErrorMessage(err, "This deposit could not be deleted. It may fall in a daily-balanced period.")) })} className="btn btn-ghost h-6 w-6 md:h-7 md:w-7 p-0 text-danger" title="Delete">
                 <Trash2 className="w-3 h-3 md:w-3.5 md:h-3.5" />
               </button>
             )}

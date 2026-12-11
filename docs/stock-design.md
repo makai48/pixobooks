@@ -134,3 +134,27 @@ Wrap everything above the table in one container:
   tight 15% headroom with reduced chrome.
 - The cashflow panel renders live revenue and expense trend series rather than
   a static-looking stacked bar block.
+
+## 9. Stock sharing & conversions
+
+- The `/stock-sharing` page is an operational configuration surface, not a
+  second inventory ledger. Keep mappings explicit, compact and readable at
+  phone widths; use stacked history rows below `md` and a denser grid from
+  tablet/laptop/desktop.
+- Show source stock, destination stock, ratio, direction and active/paused
+  state together. History must expose date, trigger, quantities and both unit
+  costs; never hide a conversion behind a name-only relationship.
+- The database remains authoritative for substitution, atomic movements and
+  valuation. The browser may show mapped availability, but must never adjust
+  stock locally.
+
+## 10. Purchase history
+
+- Purchase History is a dense operational register derived from purchase orders,
+  not a second transaction source. Keep the date/reference, item/supplier,
+  purchase UOM, base quantity, normalized price and receiving/payment state
+  visible in the desktop grid; stack those same facts into a tap-friendly card
+  below `lg`.
+- Analytics follows the active date/item/supplier/category filters. Price
+  comparisons use normalized base-UOM cost, while the original purchase-UOM
+  amount remains visible for audit.

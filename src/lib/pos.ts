@@ -1,5 +1,12 @@
-import type { Item, SaleLine, Settings, UnitConversion } from "@/types";
+import type {
+  Item,
+  SaleLine,
+  Settings,
+  StockSharingMapping,
+  UnitConversion,
+} from "@/types";
 import { saleUnitCost } from "@/lib/itemPricing";
+import { availableStockWithSharing } from "@/lib/stockSharing";
 
 export function computeItemCost(item: Item, allItems: Item[]): number {
   if (item.bom && item.bom.length > 0) {
@@ -105,7 +112,11 @@ export type ProducibleResult = {
   qty: number;                       // integer producible units
   limiting?: { materialId: string; name: string }; // limiting component if any
 };
-export function producibleFromBOM(item: Item, allItems: Item[]): ProducibleResult {
+export function producibleFromBOM(
+  item: Item,
+  allItems: Item[],
+  sharingMappings: StockSharingMapping[] = [],
+): ProducibleResult {
   if (!item.bom || item.bom.length === 0) return { qty: 0 };
   let minQty = Number.POSITIVE_INFINITY;
   let limiting: { materialId: string; name: string } | undefined = undefined;
@@ -119,7 +130,7 @@ export function producibleFromBOM(item: Item, allItems: Item[]): ProducibleResul
     if (!mat) {
       return { qty: 0, limiting: { materialId: line.materialId, name: "Missing material" } };
     }
-    const stock = Math.max(0, Number(mat.stock || 0));
+    const stock = availableStockWithSharing(mat.id, allItems, sharingMappings);
     const possible = Math.floor(stock / need);
     if (possible < minQty) {
       minQty = possible;

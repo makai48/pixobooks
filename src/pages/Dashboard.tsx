@@ -33,6 +33,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { useItems, useSeedSampleData } from "@/hooks/useItems";
 import { useUoms } from "@/hooks/useUoms";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
+import {
+  useStockSharingConfig,
+  useStockSharingMappings,
+} from "@/hooks/useStockSharing";
 import { isUomDiscrete } from "@/lib/uom";
 import { useCustomers } from "@/hooks/useCustomers";
 import { useShopSettings, useUpdateShopSettings } from "@/hooks/useShopSettings";
@@ -59,6 +63,7 @@ import {
 import { cn, formatCurrency, formatNumber, formatIntegerWithCommas, formatAmountInput, wrapByWords, toErrorMessage } from "@/lib/utils";
 import { currencyByCode } from "@/lib/referenceData";
 import { computeTotals, maxLoyaltyRedeemPoints, producibleFromBOM } from "@/lib/pos";
+import { availableStockWithSharing } from "@/lib/stockSharing";
 import { holdHint } from "@/lib/businessClues";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
 import {
@@ -92,6 +97,10 @@ export default function Dashboard() {
   const { data: items = [], isLoading: itemsLoading } = useItems();
   const { data: uoms = [] } = useUoms();
   const { data: conversions = [] } = useUnitConversions();
+  const { data: sharingMappings = [] } = useStockSharingMappings();
+  const { data: sharingConfig } = useStockSharingConfig();
+  const activeSharingMappings =
+    sharingConfig?.enabled === false ? [] : sharingMappings;
   const { data: customers = [], isSuccess: customersLoaded } = useCustomers();
   const { data: settings } = useShopSettings();
   const { data: heldTickets = [] } = useHeldTickets();
@@ -120,12 +129,14 @@ export default function Dashboard() {
     if (item.productCategory === "service") return "Service";
     if (item.itemType === "product") {
       if (item.bom && item.bom.length > 0) {
-        const { qty } = producibleFromBOM(item, items);
+        const { qty } = producibleFromBOM(item, items, activeSharingMappings);
         return `Can make: ${qty} ${item.baseUnit}`;
       }
       return "Made to order";
     }
-    if (meta.sellable) return `Stock: ${item.stock} ${item.baseUnit}`;
+    if (meta.sellable) {
+      return `Stock: ${availableStockWithSharing(item.id, items, activeSharingMappings)} ${item.baseUnit}`;
+    }
     return "";
   };
 
@@ -1095,6 +1106,7 @@ export default function Dashboard() {
                               type="text"
                               inputMode={allowDec ? "decimal" : "numeric"}
                               placeholder="0"
+                              aria-label={`Quantity for ${l.name}`}
                               value={display}
                               onChange={(e) => {
                                 let val = e.target.value;

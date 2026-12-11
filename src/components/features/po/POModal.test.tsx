@@ -224,6 +224,24 @@ describe("POModal", () => {
     expect(activeRows()).toHaveLength(0);
   });
 
+  it("opens a reorder draft with its lines and vendor prefilled", () => {
+    render(
+      <POModal
+        po={null}
+        initial={{
+          vendor: "Acme Ltd",
+          lines: [{ materialId: "a", name: "Alpha", qty: 18, unitCost: 100, unit: "pc" }],
+        }}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(materialTriggers()[0].textContent).toContain("Alpha");
+    const qty = screen.getAllByLabelText(/quantity for alpha/i)[0] as HTMLInputElement;
+    expect(qty.value).toBe("18");
+    expect(screen.getByRole("button", { name: "Select supplier..." }).textContent).toContain("Acme Ltd");
+  });
+
   it("refuses to save while any line still has an empty field", () => {
     render(<POModal po={null} onClose={() => undefined} />);
     chooseVendor();

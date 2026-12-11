@@ -71,6 +71,7 @@ import {
   download,
 } from "@/lib/utils";
 import { formatMonthByPreference } from "@/lib/dateFormat";
+import { AGING_BUCKETS, agingTotals } from "@/lib/receivablesAging";
 import type {
   ClientAccount,
   ClientService,
@@ -766,12 +767,60 @@ function DebtorsTab({ invoices, currency }: { invoices: ClientInvoice[]; currenc
   const posTotal = posDebtors.reduce((s, r) => s + r.outstanding, 0);
   const clientTotal = clientDebtors.reduce((s, r) => s + r.outstanding, 0);
 
+  // Aging is per document, not per customer: a customer with one fresh and one
+  // 90-day invoice must appear in both bands.
+  const aging = useMemo(
+    () =>
+      agingTotals(
+        [
+          ...sales
+            .filter(
+              (s) =>
+                !s.voidedAt &&
+                ["credit", "partial"].includes(s.paymentStatus) &&
+                s.amountDue > 0,
+            )
+            .map((s) => ({ amountDue: s.amountDue, dueDate: s.dueDate })),
+          ...invoices
+            .filter((i) => i.status !== "cancelled" && i.amountDue > 0)
+            .map((i) => ({ amountDue: i.amountDue, dueDate: i.dueDate })),
+        ],
+        today,
+      ),
+    [sales, invoices, today],
+  );
+
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <Kpi label="POS debtors owe" value={formatCurrency(posTotal, currency)} tone={posTotal > 0 ? "danger" : undefined} />
         <Kpi label="Clients owe (invoices)" value={formatCurrency(clientTotal, currency)} tone={clientTotal > 0 ? "danger" : undefined} />
         <Kpi label="We owe suppliers" value={formatCurrency(creditorTotal, currency)} tone={creditorTotal > 0 ? "danger" : undefined} />
+      </div>
+
+      <div className="paper-card p-2 md:p-3">
+        <div className="mb-1 flex items-center justify-between gap-2 text-[9px] uppercase tracking-widest text-ink-mute md:text-[11px]">
+          <span>Receivables aging</span>
+          <span className="num">{formatCurrency(aging.total, currency)}</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1 md:grid-cols-5 md:gap-2">
+          {AGING_BUCKETS.map((b) => (
+            <div
+              key={b.key}
+              className={cn(
+                "min-w-0 rounded-md border border-line/60 px-1.5 py-1",
+                b.key === "d90plus" && aging[b.key] > 0 && "border-danger/40 bg-danger/5",
+              )}
+            >
+              <div className="truncate text-[8px] uppercase tracking-wide text-ink-mute md:text-[10px]">
+                {b.label}
+              </div>
+              <div className="num text-[10px] font-bold md:text-xs">
+                {formatCurrency(aging[b.key], currency)}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div>

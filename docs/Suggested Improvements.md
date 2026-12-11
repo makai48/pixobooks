@@ -608,6 +608,8 @@ Ranked for PixoBooks' positioning. Best-seller parity first, then differentiator
 
 Deferred but real: e-commerce sync, restaurant table mode, weigh-scale items, layaway, native Android/iOS shells, multi-currency, multi-language, white-label, AP aging, AI demand forecasting/anomaly detection (valuable once the data above exists).
 
+**Status (2026-12-10): the no-external-setup subset is built.** #8 VAT return workbook is the VAT tab in Financial Statements (`src/lib/vat.ts`, `src/components/features/finance/VatWorkbook.tsx`); #9 reorder suggestions → one-click PO is the collapsible panel on Purchase Orders (`src/lib/reorder.ts`, `POModal`'s `initial` draft); the AR-aging part of #4 is the aging strip on Client Billing → Receivables (`src/lib/receivablesAging.ts`). Still internal-only and queued: gift cards/store credit, customer statements and credit notes, multi-tender splits, tips/cash rounding, till sessions, batch/expiry/IMEI, bank reconciliation, commission. Needs an external account, partnership or certification before it can ship: #1 live mobile money (MTN/Airtel), #10 SMS/campaigns, #13 hosted API/webhooks/accounting OAuth, #14 card/QR acquiring, #15 EFRIS filing. #5 branch transfers and #6 shifts are internal but need ledger/table migrations; #7 needs an item-model migration.
+
 ---
 
 # 5. Suggested execution order

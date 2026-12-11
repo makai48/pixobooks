@@ -17,7 +17,10 @@ export async function uploadImage(
   const { error } = await supabase.storage
     .from(BUCKET)
     .upload(filename, file, {
-      cacheControl: "3600",
+      // Filenames are unique and never overwritten, so the object is
+      // immutable: let every device keep it for a year instead of
+      // re-downloading the same image every hour.
+      cacheControl: "31536000",
       upsert: false,
       contentType: file.type,
     });

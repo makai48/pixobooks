@@ -565,7 +565,7 @@ export default function SalesReport() {
       <div className="paper-card overflow-hidden">
         {isLoading ? (
           <div className="p-6 md:p-8 text-center text-ink-mute text-sm">Loading...</div>
-        ) : fullError ? (
+        ) : fullError && sales.length === 0 ? (
           <QueryErrorState
             error={salesError}
             onRetry={() => refetchSales()}
@@ -900,7 +900,7 @@ function TransactionViewer({
             </div>
           )}
 
-          <div className="overflow-auto bg-gray-100">
+          <div className="overflow-auto bg-paper">
             <DocumentView sale={sale} settings={settings} payments={payments} />
           </div>
 
@@ -942,11 +942,11 @@ function TransactionViewer({
                   step="0.01"
                   value={payAmount}
                   onChange={(e) => setPayAmount(Math.max(0, Math.min(sale.amountDue, Number(e.target.value))))}
-                  className="input h-10 flex-1 text-right num text-ink border-gray-300"
+                  className="input h-10 flex-1 text-right num text-ink border-line"
                 />
               </div>
               <div className="flex gap-2">
-                <button onClick={() => setAddOpen(false)} className="btn btn-outline flex-1 !text-ink !border-gray-300">Cancel</button>
+                <button onClick={() => setAddOpen(false)} className="btn btn-outline flex-1 !text-ink !border-line">Cancel</button>
                 <button onClick={collect} disabled={addPayment.isPending} className="btn btn-primary flex-1">
                   <Wallet className="w-4 h-4" /> Confirm
                 </button>

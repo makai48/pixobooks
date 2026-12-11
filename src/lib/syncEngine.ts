@@ -202,6 +202,10 @@ const directExecutors: Record<QueueOperationType, (payload: QueuePayload) => Pro
     const protectedTables = new Set([
       "sales", "sale_payments", "items", "stock_movements", "stock_adjustments",
       "purchase_orders", "customers", "loyalty_transactions",
+      "daily_balancing", "expenses", "bank_deposits",
+      "supplier_ledger_entries", "supplier_payment_allocations",
+      "payment_channel_entries", "inventory_valuation_events",
+      "client_invoices", "client_invoice_payments",
     ]);
     if (protectedTables.has(String(payload.table))) {
       throw new Error(`Generic offline writes are not permitted for ${payload.table}`);

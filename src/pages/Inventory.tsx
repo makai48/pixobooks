@@ -13,6 +13,10 @@ import { toast } from "sonner";
 import { useItems, useDeleteItem, useSeedSampleData } from "@/hooks/useItems";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
 import { useUoms } from "@/hooks/useUoms";
+import {
+  useStockSharingConfig,
+  useStockSharingMappings,
+} from "@/hooks/useStockSharing";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
 import { cn, formatCurrency, formatMoney, formatQuantity } from "@/lib/utils";
@@ -48,6 +52,10 @@ export default function Inventory() {
   // Needed to read a cost stored in one unit against a price in another.
   const { data: conversions = [] } = useUnitConversions();
   const { data: uoms = [] } = useUoms();
+  const { data: sharingMappings = [] } = useStockSharingMappings();
+  const { data: sharingConfig } = useStockSharingConfig();
+  const activeSharingMappings =
+    sharingConfig?.enabled === false ? [] : sharingMappings;
 
   /** The item's cost in its SELLING unit - the only figure comparable with the price. */
   const costInSaleUnit = (it: Item): number => {
@@ -68,6 +76,7 @@ export default function Inventory() {
 
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("all");
+  const [supplierFilter, setSupplierFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState<Item | null>(null);
   /** When set, ItemModal is opened as a new item pre-filled with this
@@ -91,9 +100,24 @@ export default function Inventory() {
           (i.itemType === "material" || i.itemType === "intermediate") &&
           i.stock <= (i.lowStockThreshold ?? 10);
       else matchTab = i.itemType === tab;
-      return matchQ && matchTab;
+      const matchSupplier =
+        !supplierFilter ||
+        (i.suppliers || []).some((s) => s.name === supplierFilter) ||
+        i.preferredSupplierName === supplierFilter;
+      return matchQ && matchTab && matchSupplier;
     });
-  }, [items, q, tab]);
+  }, [items, q, tab, supplierFilter]);
+
+  /** Every supplier named on an item (any listed supplier or the preferred
+   *  one), so the dropdown can only offer values that can match something. */
+  const supplierOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const i of items) {
+      for (const s of i.suppliers || []) if (s.name) names.add(s.name);
+      if (i.preferredSupplierName) names.add(i.preferredSupplierName);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [items]);
 
   const stats = useMemo(() => {
     const products = items.filter((i) => i.itemType === "product").length;
@@ -234,6 +258,17 @@ export default function Inventory() {
           ]}
           className="input input-sm select-glass max-md:px-1.5 md:hidden"
         />
+        <GlassSelect
+          id="inv-supplier"
+          value={supplierFilter}
+          onChange={setSupplierFilter}
+          ariaLabel="Filter by supplier"
+          options={[
+            { value: "", label: "All suppliers" },
+            ...supplierOptions.map((s) => ({ value: s, label: s })),
+          ]}
+          className="input input-sm select-glass max-md:px-1.5"
+        />
         {canEdit && (
           <button onClick={openNew} className="btn btn-primary btn-sm shrink-0">
             <Plus className="w-3.5 h-3.5 md:w-4 md:h-4" />
@@ -263,7 +298,7 @@ export default function Inventory() {
 
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute">Loading...</div>
-      ) : isError ? (
+      ) : isError && items.length === 0 ? (
         <QueryErrorState
           error={error}
           onRetry={() => refetch()}
@@ -324,7 +359,7 @@ export default function Inventory() {
                     const isProductWithBom =
                       it.itemType === "product" && !!it.bom && it.bom.length > 0;
                     const producible = isProductWithBom
-                      ? producibleFromBOM(it, items)
+                      ? producibleFromBOM(it, items, activeSharingMappings)
                       : { qty: 0 };
                     // On-hand in the unit the shop sells in, remainder in base.
                     const stockView = stocked
@@ -484,7 +519,7 @@ export default function Inventory() {
                   const isProductWithBom =
                     it.itemType === "product" && !!it.bom && it.bom.length > 0;
                   const producible = isProductWithBom
-                    ? producibleFromBOM(it, items)
+                    ? producibleFromBOM(it, items, activeSharingMappings)
                     : { qty: 0 };
                   const stockView = stockInSaleUnit({
                     stock: it.stock,

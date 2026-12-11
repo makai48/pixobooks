@@ -1,13 +1,28 @@
 import { lazy, Suspense, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { Boxes, ClipboardList, ShoppingBag, Truck, Ruler } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Boxes,
+  ClipboardList,
+  History,
+  ShoppingBag,
+  Truck,
+  Ruler,
+} from "lucide-react";
 import SubNav, { type SubNavItem } from "./SubNav";
 import { useAuth } from "@/hooks/useAuth";
 
 const UomManagerModal = lazy(
   () => import("@/components/features/uom/UomManagerModal"),
 );
-const ROUTES = ["/inventory", "/stock-taking", "/purchase-orders", "/suppliers"];
+const ROUTES = [
+  "/inventory",
+  "/stock-taking",
+  "/stock-sharing",
+  "/purchase-orders",
+  "/purchase-history",
+  "/suppliers",
+];
 
 export default function InventoryTabs() {
   const { pathname } = useLocation();
@@ -22,6 +37,7 @@ export default function InventoryTabs() {
     { to: "/inventory", label: "Stock", icon: Boxes },
     { to: "/stock-taking", label: "Stock Take", icon: ClipboardList },
     { to: "/purchase-orders", label: "PO", icon: ShoppingBag },
+    { to: "/purchase-history", label: "Purchase History", icon: History },
     { to: "/suppliers", label: "Suppliers", icon: Truck },
   ];
 
@@ -31,6 +47,13 @@ export default function InventoryTabs() {
       icon: Ruler,
       onClick: () => setUnitsOpen(true),
       active: unitsOpen,
+    });
+  }
+  if (can("inventory.edit") || can("settings.manage")) {
+    items.push({
+      to: "/stock-sharing",
+      label: "Sharing",
+      icon: ArrowRightLeft,
     });
   }
 

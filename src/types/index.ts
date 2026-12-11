@@ -221,6 +221,7 @@ export type Permission =
   | "finance.bank.manage"
   | "finance.bank.delete"
   | "finance.pnl.view"
+  | "finance.vat.view"
   | "finance.orders.view"
   | "finance.orders.manage"
   | "finance.orders.delete"
@@ -299,6 +300,7 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "finance.bank.manage", label: "Record & edit bank entries", group: "Finance" },
   { key: "finance.bank.delete", label: "Delete bank entries", group: "Finance" },
   { key: "finance.pnl.view", label: "View profit & loss", group: "Finance" },
+  { key: "finance.vat.view", label: "View VAT return workbook", group: "Finance" },
   { key: "finance.orders.view", label: "View standing orders & loans", group: "Finance" },
   { key: "finance.orders.manage", label: "Create & edit standing orders & loans", group: "Finance" },
   { key: "finance.orders.delete", label: "Delete standing orders & loans", group: "Finance" },
@@ -540,7 +542,107 @@ export type StockMovementSourceType =
   | "po_return"
   | "adjustment"
   | "stocktake"
+  | "opening"
+  | "uom_transfer";
+
+export type StockSharingDirection =
+  | "source_to_destination"
+  | "destination_to_source"
+  | "bidirectional";
+
+export type StockSharingMapping = {
+  id: string;
+  businessId: string;
+  sourceItemId: string;
+  destinationItemId: string;
+  ratio: number;
+  direction: StockSharingDirection;
+  active: boolean;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type StockSharingTransfer = {
+  id: string;
+  businessId: string;
+  mappingId: string;
+  triggerSourceType: StockMovementSourceType;
+  triggerSourceId?: string | null;
+  triggerSourceLine: number;
+  sourceItemId: string;
+  destinationItemId: string;
+  sourceQty: number;
+  destinationQty: number;
+  sourceUnitCost: number;
+  destinationUnitCost: number;
+  actorId?: string | null;
+  actorName?: string | null;
+  reason?: string | null;
+  createdAt: string;
+};
+
+export type PaymentChannelKind = "cash" | "bank" | "mobile_money" | "other";
+
+export type PaymentChannel = {
+  id: string;
+  businessId?: string | null;
+  code: string;
+  name: string;
+  kind: PaymentChannelKind;
+  openingBalance: number;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type PaymentChannelBalance = PaymentChannel & { balance: number };
+
+export type SupplierLedgerEntryType =
+  | "purchase"
+  | "payment"
+  | "credit_note"
+  | "return"
+  | "adjustment"
   | "opening";
+
+export type SupplierLedgerEntry = {
+  id: string;
+  businessId?: string | null;
+  supplierId?: string | null;
+  supplierName: string;
+  entryType: SupplierLedgerEntryType;
+  purchaseOrderId?: string | null;
+  reference?: string | null;
+  description?: string | null;
+  /** Signed: positive creates a liability, negative reduces it. */
+  amount: number;
+  dueDate?: string | null;
+  paymentChannel?: string | null;
+  actorId?: string | null;
+  actorName?: string | null;
+  createdAt: string;
+};
+
+export type SupplierBalance = {
+  supplierKey: string;
+  supplierId?: string | null;
+  supplierName: string;
+  balance: number;
+  overdue: number;
+  current: number;
+  days1To30: number;
+  days31To60: number;
+  days61To90: number;
+  daysOver90: number;
+};
+
+export type SupplierPaymentAllocation = {
+  id: string;
+  paymentEntryId: string;
+  purchaseEntryId: string;
+  amount: number;
+};
 
 export type StockMovement = {
   id: string;
@@ -661,6 +763,11 @@ export type PurchaseOrder = {
   createdAt: string;
   updatedAt: string;
   receivedAt?: string | null;
+  receivedBy?: string | null;
+  receivedByName?: string | null;
+  paymentStatus?: "unpaid" | "partial" | "paid" | null;
+  paymentMethod?: string | null;
+  amountPaid?: number;
   /** Branch context this PO was raised for (null = all-branches / legacy). */
   branchId?: string | null;
 };

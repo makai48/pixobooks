@@ -73,7 +73,7 @@ export default function AuditLogPage() {
       <div className="paper-card overflow-hidden md:hidden">
         {isLoading ? (
           <div className="p-6 text-center text-ink-mute text-xs">Loading…</div>
-        ) : isError ? (
+        ) : isError && logs.length === 0 ? (
           <QueryErrorState
             error={error}
             onRetry={() => refetch()}
@@ -146,7 +146,7 @@ export default function AuditLogPage() {
                     Loading...
                   </td>
                 </tr>
-              ) : isError ? (
+              ) : isError && logs.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-0">
                     <QueryErrorState

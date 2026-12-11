@@ -273,6 +273,16 @@ export function mapPO(r: DbRow): PurchaseOrder {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     receivedAt: r.received_at,
+    receivedBy: r.received_by || null,
+    receivedByName: r.received_by_name || null,
+    paymentStatus:
+      r.payment_status === "paid" ||
+      r.payment_status === "partial" ||
+      r.payment_status === "unpaid"
+        ? r.payment_status
+        : null,
+    paymentMethod: r.payment_method || null,
+    amountPaid: n(r.amount_paid),
     branchId: r.branch_id || null,
   };
 }
@@ -554,6 +564,45 @@ export function mapUomCategory(r: DbRow): import("@/types").UomCategory {
     isActive: r.is_active !== false,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+  };
+}
+
+export function mapStockSharingMapping(r: DbRow): import("@/types").StockSharingMapping {
+  return {
+    id: String(r.id),
+    businessId: String(r.business_id),
+    sourceItemId: String(r.source_item_id),
+    destinationItemId: String(r.destination_item_id),
+    ratio: n(r.ratio, 1),
+    direction:
+      r.direction === "destination_to_source" || r.direction === "bidirectional"
+        ? r.direction
+        : "source_to_destination",
+    active: r.active !== false,
+    createdBy: r.created_by ?? null,
+    createdAt: String(r.created_at ?? ""),
+    updatedAt: String(r.updated_at ?? r.created_at ?? ""),
+  };
+}
+
+export function mapStockSharingTransfer(r: DbRow): import("@/types").StockSharingTransfer {
+  return {
+    id: String(r.id),
+    businessId: String(r.business_id),
+    mappingId: String(r.mapping_id),
+    triggerSourceType: (r.trigger_source_type as import("@/types").StockMovementSourceType) || "adjustment",
+    triggerSourceId: r.trigger_source_id ?? null,
+    triggerSourceLine: n(r.trigger_source_line, 0),
+    sourceItemId: String(r.source_item_id),
+    destinationItemId: String(r.destination_item_id),
+    sourceQty: n(r.source_qty),
+    destinationQty: n(r.destination_qty),
+    sourceUnitCost: n(r.source_unit_cost),
+    destinationUnitCost: n(r.destination_unit_cost),
+    actorId: r.actor_id ?? null,
+    actorName: r.actor_name ?? null,
+    reason: r.reason ?? null,
+    createdAt: String(r.created_at ?? ""),
   };
 }
 

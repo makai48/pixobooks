@@ -44,6 +44,7 @@ const MOVEMENT_LABEL: Record<StockMovementSourceType, string> = {
   adjustment: "ADJUST",
   stocktake: "COUNT",
   opening: "OPEN",
+  uom_transfer: "UOM",
 };
 
 const MOVEMENT_TONE: Record<StockMovementSourceType, string> = {
@@ -54,6 +55,7 @@ const MOVEMENT_TONE: Record<StockMovementSourceType, string> = {
   adjustment: "bg-yellow-reg/10 text-yellow-reg border-yellow-reg/30",
   stocktake: "bg-magenta-reg/10 text-magenta-reg border-magenta-reg/30",
   opening: "bg-ink/5 text-ink-soft border-line",
+  uom_transfer: "bg-brand/10 text-ink border-brand/30",
 };
 
 /**
@@ -99,6 +101,7 @@ export default function StockTaking() {
   const [customTo, setCustomTo] = useState(todayISO());
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [typeFilter, setTypeFilter] = useState<string>("All");
+  const [supplierFilter, setSupplierFilter] = useState<string>("All");
   const [movementsOpen, setMovementsOpen] = useState(false);
   const [adjustItem, setAdjustItem] = useState<Item | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -134,6 +137,17 @@ export default function StockTaking() {
     () => items.filter((i) => tracksStock(i)),
     [items]
   );
+
+  /** Every supplier named on a stocked item, so the filter can only offer
+   *  values that can match something. */
+  const supplierOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const i of stocked) {
+      for (const s of i.suppliers || []) if (s.name) names.add(s.name);
+      if (i.preferredSupplierName) names.add(i.preferredSupplierName);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [stocked]);
 
   /** Movements per item within the period, computed once. */
   const perItem = useMemo(() => {
@@ -341,9 +355,16 @@ export default function StockTaking() {
     return perItem.filter((r) => {
       if (categoryFilter !== "All" && r.item.category !== categoryFilter) return false;
       if (typeFilter !== "All" && r.item.itemType !== typeFilter) return false;
+      if (
+        supplierFilter !== "All" &&
+        !(r.item.suppliers || []).some((s) => s.name === supplierFilter) &&
+        r.item.preferredSupplierName !== supplierFilter
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [perItem, categoryFilter, typeFilter]);
+  }, [perItem, categoryFilter, typeFilter, supplierFilter]);
 
   const totals = useMemo(() => {
     const openingValue = filteredRows.reduce(
@@ -732,7 +753,7 @@ export default function StockTaking() {
       </div>
 
       {/* Filters */}
-      <div className={cn("paper-card p-2.5 md:p-3 grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:grid-cols-3 items-center md:items-end gap-x-1.5 gap-y-1.5 md:gap-3", !filtersOpen && "max-md:hidden")}>
+      <div className={cn("paper-card p-2.5 md:p-3 grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:grid-cols-4 items-center md:items-end gap-x-1.5 gap-y-1.5 md:gap-3", !filtersOpen && "max-md:hidden")}>
         <div className="max-md:contents">
           <label htmlFor="st-category" className="label max-md:text-[9px] max-md:whitespace-nowrap">Category</label>
           <GlassSelect
@@ -759,6 +780,20 @@ export default function StockTaking() {
               { value: "material", label: "Material" },
               { value: "intermediate", label: "Intermediate" },
               { value: "ready", label: "Ready" },
+            ]}
+            className="input input-sm select-glass min-w-0 max-md:px-1.5 md:mt-1"
+          />
+        </div>
+        <div className="max-md:contents">
+          <label htmlFor="st-supplier" className="label max-md:text-[9px] max-md:whitespace-nowrap">Supplier</label>
+          <GlassSelect
+            id="st-supplier"
+            value={supplierFilter}
+            onChange={setSupplierFilter}
+            ariaLabel="Supplier"
+            options={[
+              { value: "All", label: "All suppliers" },
+              ...supplierOptions.map((s) => ({ value: s, label: s })),
             ]}
             className="input input-sm select-glass min-w-0 max-md:px-1.5 md:mt-1"
           />

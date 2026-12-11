@@ -20,9 +20,12 @@ import { useDialogA11y } from "@/lib/useDialogA11y";
 
 export default function POModal({
   po,
+  initial,
   onClose,
 }: {
   po: PurchaseOrder | null;
+  /** Prefilled draft (reorder suggestions): vendor and lines for a new PO. */
+  initial?: { vendor?: string; lines: POLine[] };
   onClose: () => void;
 }) {
   const { profile } = useAuth();
@@ -56,11 +59,13 @@ export default function POModal({
       ),
     [items]
   );
-  const [vendor, setVendor] = useState("");
+  const [vendor, setVendor] = useState(initial?.vendor ?? "");
   const [expected, setExpected] = useState("");
   const [status, setStatus] = useState<POStatus>("draft");
   const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<POLine[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const [amountPaid, setAmountPaid] = useState(0);
+  const [lines, setLines] = useState<POLine[]>(initial?.lines ?? []);
   /** The freshly added line stays highlighted until another one is created. */
   const [activeLine, setActiveLine] = useState<POLine | null>(null);
 
@@ -70,6 +75,8 @@ export default function POModal({
       setExpected(po.expectedDate || "");
       setStatus(po.status);
       setNotes(po.notes || "");
+      setPaymentMethod(po.paymentMethod || "");
+      setAmountPaid(Number(po.amountPaid || 0));
       setLines(po.lines);
       setActiveLine(null);
     }
@@ -162,6 +169,15 @@ export default function POModal({
     e.preventDefault();
     if (!vendor.trim()) return toast.error("Vendor is required");
     if (!lines.length) return toast.error("Add at least one line");
+    if (amountPaid < 0 || amountPaid > total) {
+      return toast.error("Amount paid must be between zero and the purchase total");
+    }
+    const resolvedPaymentStatus =
+      amountPaid >= total && total > 0
+        ? "paid"
+        : amountPaid > 0
+        ? "partial"
+        : "unpaid";
     // Central UOM gate: ordered unit must be family-compatible with the
     // material's base unit, and ordered qty must satisfy its rule. Every
     // field on every line must be filled first.
@@ -194,6 +210,9 @@ export default function POModal({
         subtotal,
         tax,
         total,
+        paymentStatus: resolvedPaymentStatus,
+        paymentMethod: paymentMethod || null,
+        amountPaid,
         createdBy: profile?.id,
         createdByName: profile?.name,
       });
@@ -458,6 +477,66 @@ export default function POModal({
                 })
               )}
             </div>
+          </div>
+
+          <div className="grid gap-2 md:grid-cols-3">
+            <label htmlFor="po-payment-status" className="label text-[9px] md:text-xs">
+              Payment status
+              <select
+                id="po-payment-status"
+                value={
+                  amountPaid >= total && total > 0
+                    ? "paid"
+                    : amountPaid > 0
+                    ? "partial"
+                    : "unpaid"
+                }
+                onChange={(e) => {
+                  // The status is a shortcut for the amount, never a separate
+                  // fact: two fields that disagree would save the wrong one.
+                  const next = e.target.value;
+                  if (next === "paid") setAmountPaid(total);
+                  else if (next === "unpaid") setAmountPaid(0);
+                }}
+                className="input mt-1 h-10 text-[13px] md:text-sm"
+              >
+                <option value="unpaid">Unpaid</option>
+                <option
+                  value="partial"
+                  disabled={!(amountPaid > 0 && amountPaid < total)}
+                >
+                  Partial
+                </option>
+                <option value="paid">Paid</option>
+              </select>
+            </label>
+            <label htmlFor="po-payment-method" className="label text-[9px] md:text-xs">
+              Payment method
+              <select
+                id="po-payment-method"
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value)}
+                className="input mt-1 h-10 text-[13px] md:text-sm"
+              >
+                <option value="">Not recorded</option>
+                <option value="cash">Cash</option>
+                <option value="card">Card</option>
+                <option value="transfer">Bank transfer</option>
+                <option value="credit">Credit</option>
+              </select>
+            </label>
+            <label htmlFor="po-amount-paid" className="label text-[9px] md:text-xs">
+              Amount paid
+              <AmountInput
+                id="po-amount-paid"
+                value={amountPaid}
+                onChange={setAmountPaid}
+                min={0}
+                max={total}
+                className="input mt-1 h-10 text-[13px] md:text-sm"
+                ariaLabel="Purchase amount paid"
+              />
+            </label>
           </div>
 
           <div>

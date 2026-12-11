@@ -27,7 +27,7 @@ import {
   DRAWINGS_CATEGORY,
   EXPENSE_CATEGORIES,
 } from "@/types";
-import { cn, formatCurrency, formatMoney, localISODate, todayISO } from "@/lib/utils";
+import { cn, formatCurrency, formatMoney, localISODate, todayISO, toErrorMessage } from "@/lib/utils";
 import { DEFAULT_DATE_FORMAT, formatDateByPreference } from "@/lib/dateFormat";
 import QueryErrorState from "@/components/common/QueryErrorState";
 import { DEFAULT_WEEK_START, resolveRange } from "@/lib/week";
@@ -159,6 +159,13 @@ export default function Expenses() {
     if (!confirm(`Delete "${expense.description}"?`)) return;
     del.mutate(expense.id, {
       onSuccess: () => toast.success("Deleted"),
+      onError: (err) =>
+        toast.error(
+          toErrorMessage(
+            err,
+            "This record could not be deleted. It may fall in a daily-balanced period."
+          )
+        ),
     });
   };
 
@@ -407,7 +414,7 @@ export default function Expenses() {
 
           {isLoading ? (
             <div className="p-8 text-center text-sm text-ink-mute">Loading ledger…</div>
-          ) : isError ? (
+          ) : isError && expenses.length === 0 ? (
             <div className="p-4">
               <QueryErrorState
                 error={error}

@@ -22,6 +22,7 @@ const SalesReport = lazy(() => import("@/pages/SalesReport"));
 const Expenses = lazy(() => import("@/pages/Expenses"));
 const Quotes = lazy(() => import("@/pages/Quotes"));
 const PurchaseOrders = lazy(() => import("@/pages/PurchaseOrders"));
+const PurchaseHistory = lazy(() => import("@/pages/PurchaseHistory"));
 const Suppliers = lazy(() => import("@/pages/Suppliers"));
 const SettingsPage = lazy(() => import("@/pages/Settings"));
 const AuditLogPage = lazy(() => import("@/pages/AuditLog"));
@@ -32,6 +33,7 @@ const PendingApproval = lazy(() => import("@/pages/PendingApproval"));
 const PayrollHistoryPage = lazy(() => import("@/pages/PayrollHistory"));
 const FinancialStatementsPage = lazy(() => import("@/pages/FinancialStatements"));
 const StockTaking = lazy(() => import("@/pages/StockTaking"));
+const StockSharing = lazy(() => import("@/pages/StockSharing"));
 const ClientBilling = lazy(() => import("@/pages/ClientBilling"));
 const Notifications = lazy(() => import("@/pages/Notifications"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
@@ -111,7 +113,9 @@ export default function App() {
           <Route path="quotes" element={<Lazy><Quotes /></Lazy>} />
           <Route path="inventory" element={<Lazy><Inventory /></Lazy>} />
           <Route path="stock-taking" element={<Lazy><StockTaking /></Lazy>} />
+          <Route path="stock-sharing" element={<Lazy><StockSharing /></Lazy>} />
           <Route path="purchase-orders" element={<Lazy><PurchaseOrders /></Lazy>} />
+          <Route path="purchase-history" element={<Lazy><PurchaseHistory /></Lazy>} />
           <Route path="suppliers" element={<Lazy><Suppliers /></Lazy>} />
           <Route path="customers" element={<Lazy><Customers /></Lazy>} />
           <Route path="client-billing" element={<Lazy><ClientBilling /></Lazy>} />

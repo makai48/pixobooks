@@ -7,6 +7,8 @@ import {
   Edit3,
   PackageCheck,
   Eye,
+  ChevronDown,
+  TrendingDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -15,16 +17,18 @@ import {
 } from "@/hooks/usePurchaseOrders";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
+import { useItems } from "@/hooks/useItems";
 import POModal from "@/components/features/po/POModal";
 import ReceivePOModal from "@/components/features/po/ReceivePOModal";
 import POViewDetailsModal from "@/components/features/po/POViewDetailsModal";
 import GlassSelect from "@/components/ui/GlassSelect";
 import MoneyText from "@/components/ui/MoneyText";
 import StatCard from "@/components/ui/StatCard";
-import type { POStatus, PurchaseOrder } from "@/types";
-import { cn, formatCurrency, formatDate, formatMoney } from "@/lib/utils";
+import type { POStatus, POLine, PurchaseOrder } from "@/types";
+import { cn, formatCurrency, formatDate, formatMoney, formatQuantity } from "@/lib/utils";
 import QueryErrorState from "@/components/common/QueryErrorState";
 import { toErrorMessage } from "@/lib/utils";
+import { reorderVendor, suggestReorders } from "@/lib/reorder";
 
 const STATUS_COLORS: Record<POStatus, string> = {
   draft: "bg-ink/5 text-ink-soft",
@@ -56,8 +60,13 @@ export default function PurchaseOrders() {
   const [status, setStatus] = useState<"all" | POStatus>("all");
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<PurchaseOrder | null>(null);
+  const [initial, setInitial] = useState<{ vendor?: string; lines: POLine[] } | null>(null);
   const [receiving, setReceiving] = useState<PurchaseOrder | null>(null);
   const [viewing, setViewing] = useState<PurchaseOrder | null>(null);
+  const [showReorders, setShowReorders] = useState(false);
+  const { data: items = [] } = useItems();
+  const reorders = useMemo(() => suggestReorders(items), [items]);
+  const reorderCount = reorders.reduce((n, g) => n + g.lines.length, 0);
 
   const filtered = useMemo(
     () =>
@@ -88,6 +97,13 @@ export default function PurchaseOrders() {
 
   const openEditor = (po: PurchaseOrder) => {
     setEdit(po);
+    setInitial(null);
+    setOpen(true);
+  };
+
+  const openReorder = (group: (typeof reorders)[number]) => {
+    setEdit(null);
+    setInitial({ vendor: reorderVendor(group), lines: group.lines });
     setOpen(true);
   };
 
@@ -168,6 +184,7 @@ export default function PurchaseOrders() {
           <button
             onClick={() => {
               setEdit(null);
+              setInitial(null);
               setOpen(true);
             }}
             className="btn btn-primary btn-sm shrink-0"
@@ -191,9 +208,68 @@ export default function PurchaseOrders() {
       </div>
       </div>
 
+      {can("po.manage") && reorderCount > 0 && (
+        <div className="paper-card overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowReorders((v) => !v)}
+            aria-expanded={showReorders}
+            className="flex w-full items-center gap-1.5 px-2.5 py-2 text-left md:gap-2 md:px-4"
+          >
+            <TrendingDown className="h-3.5 w-3.5 shrink-0 text-warning-ink md:h-4 md:w-4" />
+            <span className="text-[11px] font-semibold md:text-sm">Suggested reorders</span>
+            <span className="chip shrink-0 border border-warning/30 bg-warning/10 px-1.5 py-0 text-[10px] text-warning-ink">
+              {reorderCount} item{reorderCount === 1 ? "" : "s"}
+              {reorders.length > 1 ? ` · ${reorders.length} suppliers` : ""}
+            </span>
+            <ChevronDown
+              className={cn("ml-auto h-3.5 w-3.5 shrink-0 text-ink-mute transition-transform", showReorders && "rotate-180")}
+            />
+          </button>
+          {showReorders && (
+            <div className="divide-y divide-line/60 border-t border-line/60">
+              {reorders.map((g) => (
+                <div key={g.key} className="flex items-start gap-2 px-2.5 py-2 md:px-4">
+                  <div className="min-w-0 flex-1">
+                    {/* Every short item is listed, one per line - a truncated
+                        summary made the badge count unverifiable. */}
+                    <ul className="space-y-0.5">
+                      {g.lines.map((l) => (
+                        <li
+                          key={l.materialId}
+                          className="flex items-baseline justify-between gap-2 text-[11px] md:text-xs"
+                        >
+                          <span className="min-w-0 truncate font-semibold" title={l.name}>
+                            {l.name}
+                          </span>
+                          <span className="num shrink-0 text-ink-mute">
+                            ×{formatQuantity(l.qty)}
+                            {l.unit ? ` ${l.unit}` : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-1 truncate text-[9px] text-ink-mute md:text-[11px]" title={g.supplierName}>
+                      {g.supplierName} · {g.lines.length} item{g.lines.length === 1 ? "" : "s"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openReorder(g)}
+                    className="btn btn-outline btn-sm shrink-0"
+                  >
+                    Create PO
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {isLoading ? (
         <div className="paper-card p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
-      ) : isError ? (
+      ) : isError && pos.length === 0 ? (
         <QueryErrorState
           error={error}
           onRetry={() => refetch()}
@@ -382,7 +458,16 @@ export default function PurchaseOrders() {
         </>
       )}
 
-      {open && <POModal po={edit} onClose={() => setOpen(false)} />}
+      {open && (
+        <POModal
+          po={edit}
+          initial={initial ?? undefined}
+          onClose={() => {
+            setOpen(false);
+            setInitial(null);
+          }}
+        />
+      )}
       {receiving && (
         <ReceivePOModal po={receiving} onClose={() => setReceiving(null)} />
       )}

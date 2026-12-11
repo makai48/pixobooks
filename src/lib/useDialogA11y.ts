@@ -69,20 +69,39 @@ export function useDialogA11y<T extends HTMLElement = HTMLDivElement>(
   const panelRef = useRef<T | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // Captured during render: by the time the effect runs a child's autoFocus
+  // has already moved focus into the panel, and the opener would be lost.
+  const openerRef = useRef<HTMLElement | null>(null);
+  if (
+    active &&
+    openerRef.current === null &&
+    typeof document !== "undefined" &&
+    document.activeElement instanceof HTMLElement
+  ) {
+    openerRef.current = document.activeElement;
+  }
 
   useEffect(() => {
     if (!active) return;
     const panel = panelRef.current;
     if (!panel) return;
 
-    const restoreTo =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-
     const focusFirst = () => {
       const preferred = panel.querySelector<HTMLElement>("[data-autofocus]");
-      const target = preferred ?? focusableIn(panel)[0] ?? panel;
+      if (preferred) {
+        preferred.focus({ preventScroll: true });
+        return;
+      }
+      // Keep the field a child's autoFocus already chose.
+      const current = document.activeElement;
+      if (
+        current instanceof HTMLElement &&
+        current !== panel &&
+        panel.contains(current)
+      ) {
+        return;
+      }
+      const target = focusableIn(panel)[0] ?? panel;
       target.focus({ preventScroll: true });
     };
     focusFirst();
@@ -92,6 +111,8 @@ export function useDialogA11y<T extends HTMLElement = HTMLDivElement>(
       if (openPanels[openPanels.length - 1] !== panel) return;
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
+        // An open dropdown or calendar inside the panel consumes Escape first.
+        if (document.querySelector(".glass-pop")) return;
         event.preventDefault();
         closeRef.current();
         return;
@@ -104,7 +125,9 @@ export function useDialogA11y<T extends HTMLElement = HTMLDivElement>(
       document.removeEventListener("keydown", onKeyDown, true);
       const at = openPanels.indexOf(panel);
       if (at >= 0) openPanels.splice(at, 1);
-      if (restoreTo?.isConnected) restoreTo.focus({ preventScroll: true });
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, [active]);
 

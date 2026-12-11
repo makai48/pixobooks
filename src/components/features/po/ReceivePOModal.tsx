@@ -6,8 +6,11 @@ import { useShopSettings } from "@/hooks/useShopSettings";
 import { useItems } from "@/hooks/useItems";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
 import { useUoms } from "@/hooks/useUoms";
+import { useSuppliers } from "@/hooks/useSuppliers";
+import { usePaymentChannelBalances, newPaymentOperationId } from "@/hooks/useSupplierPayments";
 import { formatCurrency, formatQuantity } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
+import AmountInput from "@/components/ui/AmountInput";
 import { convertQuantity, relatedUoms, validateTransactionQty } from "@/lib/uom";
 import type { POLine, PurchaseOrder } from "@/types";
 import { toErrorMessage } from "@/lib/utils";
@@ -33,6 +36,8 @@ export default function ReceivePOModal({ po, onClose }: Props) {
   const panelRef = useDialogA11y<HTMLDivElement>(onClose);
   const { data: conversions = [] } = useUnitConversions();
   const { data: uoms = [] } = useUoms();
+  const { data: suppliers = [] } = useSuppliers();
+  const { data: channels = [] } = usePaymentChannelBalances();
   const receive = useReceivePO();
   const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
@@ -53,6 +58,34 @@ export default function ReceivePOModal({ po, onClose }: Props) {
       return seeded;
     })
   );
+  const [settlementMode, setSettlementMode] = useState<
+    "credit" | "channels" | "mixed"
+  >("credit");
+  const [channelAmounts, setChannelAmounts] = useState<Record<string, number>>(
+    {},
+  );
+  const [dueDate, setDueDate] = useState("");
+
+  const supplier = suppliers.find(
+    (candidate) =>
+      candidate.name.trim().toLowerCase() === po.vendor.trim().toLowerCase(),
+  );
+  const receiptSubtotal = lines.reduce(
+    (sum, line) =>
+      sum + Number(line.receivedQty || 0) * Number(line.unitCost || 0),
+    0,
+  );
+  const receiptValue =
+    receiptSubtotal +
+    (po.subtotal > 0 ? (Number(po.tax || 0) * receiptSubtotal) / po.subtotal : 0);
+  const allocatedTotal =
+    settlementMode === "credit"
+      ? 0
+      : Object.values(channelAmounts).reduce(
+          (sum, amount) => sum + Math.max(0, Number(amount) || 0),
+          0,
+        );
+  const creditAmount = Math.max(0, receiptValue - allocatedTotal);
 
   const setReceived = (idx: number, value: number) =>
     setLines((rows) =>
@@ -120,7 +153,51 @@ export default function ReceivePOModal({ po, onClose }: Props) {
       });
     }
     try {
-      await receive.mutateAsync({ id: po.id, lines: converted });
+      if (receiptValue <= 0) {
+        return toast.error("The received quantity has no payable value.");
+      }
+      if (
+        settlementMode === "channels" &&
+        Math.abs(allocatedTotal - receiptValue) > 0.01
+      ) {
+        return toast.error("Channel payments must equal the receipt value.");
+      }
+      if (
+        settlementMode === "mixed" &&
+        allocatedTotal > receiptValue + 0.01
+      ) {
+        return toast.error("Payment allocations cannot exceed the receipt value.");
+      }
+      if (creditAmount > 0 && !supplier?.id) {
+        return toast.error(
+          `Select or create supplier "${po.vendor}" before recording supplier credit.`,
+        );
+      }
+      const allocations =
+        settlementMode === "credit"
+          ? []
+          : Object.entries(channelAmounts)
+              .filter(([, amount]) => Number(amount) > 0)
+              .map(([channelId, amount]) => ({
+                channel_id: channelId,
+                amount: Number(amount),
+              }));
+      await receive.mutateAsync({
+        id: po.id,
+        lines: converted,
+        settlement: {
+          supplier_id: supplier?.id ?? null,
+          supplier_name: po.vendor,
+          payable: receiptValue,
+          due_date: dueDate || null,
+          allocations,
+          operation_id: newPaymentOperationId(`po-receive:${po.id}`),
+          notes:
+            creditAmount > 0
+              ? `Supplier credit: ${formatCurrency(creditAmount, settings?.currency)}`
+              : null,
+        },
+      });
       const fully = converted.every(
         (l) => Number(l.receivedBaseQty ?? 0) >= Number(l.orderedBaseQty ?? 0)
       );
@@ -258,6 +335,107 @@ export default function ReceivePOModal({ po, onClose }: Props) {
               </div>
             </div>
           )}
+
+          <div className="paper-card space-y-2 border border-brand/30 bg-brand/5 p-3 md:p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-mute">
+                  Settlement
+                </div>
+                <div className="text-sm font-bold">
+                  Receipt value {formatCurrency(receiptValue, settings?.currency)}
+                </div>
+              </div>
+              <span className="chip bg-ink/5 text-[10px]">
+                Credit {formatCurrency(creditAmount, settings?.currency)}
+              </span>
+            </div>
+            <label className="grid gap-1 text-[10px] font-semibold uppercase tracking-wide text-ink-mute">
+              Settlement method
+              <select
+                value={settlementMode}
+                onChange={(event) =>
+                  setSettlementMode(
+                    event.target.value as "credit" | "channels" | "mixed",
+                  )
+                }
+                className="input h-11 text-xs"
+              >
+                <option value="credit">Credit purchase — owe supplier</option>
+                <option value="channels">One payment channel</option>
+                <option value="mixed">Mixed payment + supplier credit</option>
+              </select>
+            </label>
+            {settlementMode !== "credit" && (
+              <div className="space-y-2">
+                {channels.length === 0 ? (
+                  <div className="rounded border border-danger/30 bg-danger/5 p-2 text-xs text-danger">
+                    No payment channels are configured. Apply the supplier
+                    settlement migration or use supplier credit.
+                  </div>
+                ) : (
+                  channels
+                    .filter((channel) => channel.active)
+                    .map((channel) => (
+                      <div
+                        key={channel.id}
+                        className="grid grid-cols-[minmax(0,1fr)_140px] items-center gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold">
+                            {channel.name}
+                          </div>
+                          <div className="text-[10px] text-ink-mute">
+                            Available{" "}
+                            {formatCurrency(channel.balance, settings?.currency)}
+                          </div>
+                        </div>
+                        <AmountInput
+                          value={channelAmounts[channel.id] || 0}
+                          onChange={(value) =>
+                            setChannelAmounts((current) => ({
+                              ...current,
+                              [channel.id]: value,
+                            }))
+                          }
+                          min={0}
+                          max={channel.balance}
+                          ariaLabel={`${channel.name} payment allocation`}
+                          className="input h-10 text-right"
+                        />
+                      </div>
+                    ))
+                )}
+              </div>
+            )}
+            {creditAmount > 0 && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded border border-warning/30 bg-warning/5 p-2 text-xs">
+                  Supplier credit:{" "}
+                  <strong>{formatCurrency(creditAmount, settings?.currency)}</strong>
+                  <div className="mt-0.5 text-[10px] text-ink-mute">
+                    {supplier
+                      ? `Linked to ${supplier.name}`
+                      : `No supplier account matches "${po.vendor}"`}
+                  </div>
+                </div>
+                <label className="grid gap-1 text-[10px] font-semibold uppercase tracking-wide text-ink-mute">
+                  Due date
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(event) => setDueDate(event.target.value)}
+                    className="input h-10 text-xs"
+                  />
+                </label>
+              </div>
+            )}
+            {allocatedTotal > receiptValue + 0.01 && (
+              <div className="text-xs font-semibold text-danger">
+                Allocations exceed the receipt value.
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="p-4 border-t bg-card flex justify-end gap-2">

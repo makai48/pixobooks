@@ -1,29 +1,10 @@
-import { useState } from "react";
-import { toast } from "sonner";
 import { useSubscription } from "@/hooks/useSubscription";
 import { PLAN_LIMITS, PLAN_NAMES } from "@/lib/billing";
 import type { BillingInfo } from "@/types";
-import { backupAllToStorage } from "@/lib/backup";
 import PlanBadge from "@/components/billing/PlanBadge";
-import { toErrorMessage } from "@/lib/utils";
 
 export default function BillingSection() {
   const { billing, limits, trialDaysLeft, isActive } = useSubscription();
-  const [backupBusy, setBackupBusy] = useState(false);
-
-  const runBackup = async () => {
-    setBackupBusy(true);
-    try {
-      const out = await backupAllToStorage();
-      const { markBackupDone } = await import("@/lib/onboarding");
-      markBackupDone();
-      toast.success(`Backup uploaded: ${out.path} (${Math.round(out.bytes / 1024)} KB)`);
-    } catch (e) {
-      toast.error(toErrorMessage(e, "Backup failed — create the private `backups` bucket first"));
-    } finally {
-      setBackupBusy(false);
-    }
-  };
 
   return (
     <div>
@@ -42,14 +23,6 @@ export default function BillingSection() {
               : `Status: ${billing.status}`}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={runBackup}
-          disabled={backupBusy}
-          className="btn btn-primary"
-        >
-          {backupBusy ? "Backing up…" : "Backup now"}
-        </button>
       </div>
 
       <div className="grid-3 billing-limits">

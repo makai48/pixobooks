@@ -33,11 +33,16 @@ function mapMovement(r: Record<string, unknown>): StockMovement {
  * that surface it keep working on older deployments.
  */
 /** Pass limit=0 for a complete paged ledger (used by reconciliation). */
-export function useStockMovements(limit = 200, itemId?: string) {
+export function useStockMovements(
+  limit = 200,
+  itemId?: string,
+  enabled = true,
+) {
   const active = useActiveBusiness();
   const businessId = active === "none" ? null : active;
   return useQuery({
     queryKey: ["stock_movements", businessId, limit, itemId ?? "all"],
+    enabled: enabled && !!businessId,
     queryFn: async () => {
       const pageSize = 1000;
       const rows: Record<string, unknown>[] = [];

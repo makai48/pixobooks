@@ -204,7 +204,7 @@ export default function QuoteModal({
                 lines.map((l, idx) => (
                   <div
                     key={idx}
-                    className="p-1.5 md:p-2 border rounded-md bg-white"
+                    className="p-1.5 md:p-2 border rounded-md bg-card"
                   >
                     {/* Mobile: two pinned lines — item+remove, then qty · price · line total */}
                     <div className="md:hidden space-y-1">

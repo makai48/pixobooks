@@ -129,7 +129,7 @@ export default function Customers() {
       <div className="paper-card overflow-hidden">
         {isLoading ? (
           <div className="p-6 md:p-10 text-center text-ink-mute text-sm">Loading...</div>
-        ) : isError ? (
+        ) : isError && customers.length === 0 ? (
           <QueryErrorState
             error={error}
             onRetry={() => refetch()}
