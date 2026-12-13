@@ -7,6 +7,7 @@ import type {
   TxnAllowancePeriod,
 } from "@/types";
 import { currentBusinessId, withBusiness } from "@/lib/tenant";
+import { explainWriteError, requireWriteSession } from "@/lib/writeSession";
 import {
   formatDateByPreference,
   formatMonthByPreference,
@@ -42,6 +43,9 @@ export async function syncStaffAllowancesForAttendance(opts: {
   const halfFactor = status === "halfday" ? 0.5 : 1;
   let created = 0;
   let skipped = 0;
+  // The dedup read and the insert both need a real session; without one the
+  // request runs as anon and Postgres answers with a misleading grant hint.
+  await requireWriteSession();
 
   for (const a of dailyAllowances) {
     const rawAmount =
@@ -61,9 +65,15 @@ export async function syncStaffAllowancesForAttendance(opts: {
       .eq("expense_date", date)
       .eq("category", "Staff Allowance");
     if (bid) existingQ = existingQ.eq("business_id", bid);
-    const { data: existing } = await existingQ
+    const { data: existing, error: existingError } = await existingQ
       .ilike("notes", `%${marker}%`)
       .maybeSingle();
+    if (existingError) {
+      throw explainWriteError(existingError, {
+        resource: "Staff allowance expense",
+        action: "checked",
+      });
+    }
 
     if (existing?.id) {
       skipped += 1;
@@ -91,6 +101,10 @@ export async function syncStaffAllowancesForAttendance(opts: {
         })
       );
     if (!error) created += 1;
+    else
+      throw explainWriteError(error, {
+        resource: "Staff allowance expense",
+      });
   }
 
   return { created, skipped };
@@ -197,6 +211,7 @@ export async function postTxnAllowanceExpense(opts: {
   const notes =
     `${opts.marker}\n` +
     `Auto-considered: ${opts.count} transactions in ${opts.periodLabel}.`;
+  await requireWriteSession();
   const { error } = await supabase.from("expenses").insert(
     withBusiness({
       category: "Staff Allowance",
@@ -210,7 +225,7 @@ export async function postTxnAllowanceExpense(opts: {
       created_by_name: opts.actor?.name || "Auto-policy",
     })
   );
-  if (error) throw error;
+  if (error) throw explainWriteError(error, { resource: "Staff allowance expense" });
 }
 
 export type TxnAwardOutcome =

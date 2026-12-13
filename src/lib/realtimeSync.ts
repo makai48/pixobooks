@@ -16,6 +16,20 @@
 export type RowEvent = "INSERT" | "UPDATE" | "DELETE";
 
 /**
+ * A polled row is stale when it differs from the cached row.
+ *
+ * Two different code paths write a cached list - the REST fetch (explicit
+ * columns) and the Realtime patch (the full row from the WAL) - and without
+ * this check `setQueryData` replaces the array even when the values are
+ * identical, re-rendering the whole screen for a no-op heartbeat.
+ */
+export function rowsEqual<T extends Record<string, unknown>>(a: T, b: T): boolean {
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  return aKeys.every((k) => Object.is(a[k], b[k]));
+}
+
+/**
  * Apply one changed row to a cached list.
  *
  * - INSERT: prepend when new, replace when the row is already known.
@@ -38,7 +52,7 @@ export function applyRowDelta<T extends { id: string }>(
   if (index === -1) {
     return event === "UPDATE" ? list : [row, ...list];
   }
-  if (list[index] === row) return list;
+  if (list[index] === row || rowsEqual(list[index] as unknown as Record<string, unknown>, row as unknown as Record<string, unknown>)) return list;
   const next = list.slice();
   next[index] = row;
   return next;
@@ -160,7 +174,7 @@ export function applyRowBatch<T extends { id: string }>(
     }
     if (positions) {
       for (const i of positions) {
-        if (next[i] !== change.row) {
+        if (next[i] !== change.row && !rowsEqual(next[i] as unknown as Record<string, unknown>, change.row as unknown as Record<string, unknown>)) {
           next[i] = change.row;
           dirty = true;
         }

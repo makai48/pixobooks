@@ -1,0 +1,81 @@
+import { supabase } from "./supabase";
+import { toErrorMessage } from "./utils";
+
+/** Default copy when a write reaches PostgREST without a valid session. */
+export const SESSION_EXPIRED_MESSAGE =
+  "Your session has expired. Sign in again, then retry.";
+
+type ErrorLike = {
+  code?: unknown;
+  message?: unknown;
+  details?: unknown;
+  hint?: unknown;
+};
+
+function errorText(error: unknown): string {
+  const e = (error ?? {}) as ErrorLike;
+  return [e.message, e.details, e.hint, toErrorMessage(error, "")]
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .join(" ");
+}
+
+/**
+ * A Postgres `42501` whose hint names the `anon` role means PostgREST ran the
+ * request without a signed-in session - not that the table needs a grant to
+ * `anon`. Granting anon would be both useless (RLS has no anon policy) and
+ * unsafe, so the app must ask the user to sign in again instead.
+ */
+export function isAnonPrivilegeError(error: unknown): boolean {
+  const e = error as ErrorLike | null;
+  if (e?.code !== "42501") return false;
+  const text = errorText(error);
+  return /permission denied/i.test(text) && /\bTO anon\b/i.test(text);
+}
+
+/**
+ * Refuse to write without a real session.
+ *
+ * A stored session can be expired (or cleared) while the UI still shows the
+ * cached profile, in which case every request silently runs as `anon`.
+ * Refreshing up front either fixes it or fails with an actionable message
+ * instead of Postgres' "GRANT ... TO anon" hint.
+ */
+export async function requireWriteSession(
+  message: string = SESSION_EXPIRED_MESSAGE,
+): Promise<void> {
+  const { data, error } = await supabase.auth.getSession();
+  let session = data.session;
+  if (error || !session?.access_token) throw new Error(message);
+  const expiresAtMs = session.expires_at ? session.expires_at * 1000 : null;
+  if (expiresAtMs !== null && expiresAtMs <= Date.now() + 10_000) {
+    const refreshed = await supabase.auth.refreshSession();
+    session = refreshed.data.session;
+    if (refreshed.error || !session?.access_token) throw new Error(message);
+  }
+}
+
+/**
+ * Turn a write failure into a message that says what the reader can do.
+ *
+ * The raw PostgREST hint is never shown: it suggests granting table access to
+ * `anon`, which would be a security hole. A missing grant for `authenticated`
+ * is an administrator task, and a row-level-security refusal is reported with
+ * its real detail.
+ */
+export function explainWriteError(
+  error: unknown,
+  opts: { resource: string; action?: string; sessionMessage?: string },
+): Error {
+  const action = opts.action ?? "saved";
+  if (isAnonPrivilegeError(error)) {
+    return new Error(opts.sessionMessage ?? SESSION_EXPIRED_MESSAGE);
+  }
+  const detail = toErrorMessage(error, "unknown database error");
+  const e = error as ErrorLike | null;
+  if (e?.code === "42501" && /permission denied for table/i.test(detail)) {
+    return new Error(
+      `${opts.resource} could not be ${action}: your account lacks table write permission. Ask an administrator to apply the table privileges migration.`,
+    );
+  }
+  return new Error(`${opts.resource} could not be ${action}: ${detail}`);
+}

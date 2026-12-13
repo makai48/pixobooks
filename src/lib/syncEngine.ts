@@ -6,7 +6,7 @@ import { currentBusinessId } from "./tenant";
 import type { QueueOperationType } from "./offlineQueue";
 import type { CheckoutInput } from "@/hooks/useSales";
 import type { StockAdjustmentInput } from "@/hooks/useStockAdjustments";
-import { toErrorMessage } from "@/lib/utils";
+import { explainWriteError } from "@/lib/writeSession";
 
 // Direct Supabase executors for the sync engine (non-React context).
 // Queue payloads are untyped JSON by nature — one centralized escape hatch.
@@ -255,7 +255,12 @@ async function processOperation(op: { type: QueueOperationType; payload: unknown
     const result = await executor(op.payload as Record<string, unknown>);
     return { success: true, serverId: result.id };
   } catch (err) {
-    const error = toErrorMessage(err, "Unknown error");
+    // A queued change that ran as anon is retried later; say so instead of
+    // storing the raw "GRANT ... TO anon" hint in the queue.
+    const error = explainWriteError(err, {
+      resource: "Queued change",
+      action: "applied",
+    }).message;
     // Check for conflicts (e.g., version mismatch, duplicate key)
     if (error.includes("duplicate") || error.includes("conflict")) {
       return { success: false, error: "conflict" };

@@ -18,6 +18,8 @@ import type {
   PaymentStatus,
   DocumentType,
   BankDeposit,
+  BankingReconciliation,
+  DailyBalancingRevision,
   StandingOrder,
   StandingOrderKind,
   StandingOrderFrequency,
@@ -650,6 +652,57 @@ export function mapBankDeposit(r: DbRow): BankDeposit {
     depositedAt: r.deposited_at,
     createdBy: r.created_by,
     createdByName: r.created_by_name,
+    createdAt: r.created_at,
+  };
+}
+
+export function mapBankingReconciliation(r: DbRow): BankingReconciliation {
+  return {
+    id: r.id,
+    businessId: r.business_id,
+    originalDepositId: r.original_deposit_id,
+    previousReconciliationId: r.previous_reconciliation_id ?? null,
+    reversalDepositId: r.reversal_deposit_id ?? null,
+    correctedDepositId: r.corrected_deposit_id ?? null,
+    postingDate: r.posting_date,
+    correctedDepositedAt: r.corrected_deposited_at,
+    beforeAmount: n(r.before_amount),
+    correctedAmount: n(r.corrected_amount),
+    amountDelta: n(r.amount_delta),
+    beforeBankName: r.before_bank_name ?? null,
+    correctedBankName: r.corrected_bank_name ?? null,
+    beforeReference: r.before_reference ?? null,
+    correctedReference: r.corrected_reference ?? null,
+    beforeNotes: r.before_notes ?? null,
+    correctedNotes: r.corrected_notes ?? null,
+    beforeDepositedAt: r.before_deposited_at,
+    reason: r.reason,
+    evidenceReference: r.evidence_reference ?? null,
+    operationId: r.operation_id ?? null,
+    createdBy: r.created_by ?? null,
+    createdByName: r.created_by_name ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+export function mapDailyBalancingRevision(r: DbRow): DailyBalancingRevision {
+  return {
+    id: r.id,
+    businessId: r.business_id,
+    balanceDate: r.balance_date,
+    openingBalance: n(r.opening_balance),
+    cashSales: n(r.cash_sales),
+    cashExpenses: n(r.cash_expenses),
+    drawings: n(r.drawings),
+    netCashFlow: n(r.net_cash_flow),
+    depositAmount: n(r.deposit_amount),
+    closingBalance: n(r.closing_balance),
+    physicalCashCount: r.physical_cash_count != null ? n(r.physical_cash_count) : null,
+    variance: r.variance != null ? n(r.variance) : null,
+    bankDepositId: r.bank_deposit_id ?? null,
+    notes: r.notes ?? null,
+    createdBy: r.created_by ?? null,
+    createdByName: r.created_by_name ?? null,
     createdAt: r.created_at,
   };
 }

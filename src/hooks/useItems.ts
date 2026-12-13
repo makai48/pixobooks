@@ -3,6 +3,7 @@ import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapItem } from "@/lib/mappers";
 import { toErrorMessage } from "@/lib/utils";
+import { isAnonPrivilegeError, requireWriteSession } from "@/lib/writeSession";
 import type { Item } from "@/types";
 import { seedItems, seedCustomers } from "@/lib/seedData";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
@@ -37,6 +38,25 @@ export function useItems() {
 }
 
 export type UpsertPayload = Partial<Item> & { id?: string };
+
+const ITEM_SESSION_MESSAGE =
+  "Your session has expired. Sign in again, then save the item.";
+
+/**
+ * Item writes must never fall through to the anon role. If the stored session
+ * has expired (or was cleared), fail with a sign-in instruction instead of
+ * leaking Postgres' "permission denied ... GRANT ... TO anon" hint.
+ */
+async function requireSignedInSession(): Promise<void> {
+  await requireWriteSession(ITEM_SESSION_MESSAGE);
+}
+
+function itemWriteError(error: unknown, action: string): Error {
+  if (isAnonPrivilegeError(error)) return new Error(ITEM_SESSION_MESSAGE);
+  return new Error(
+    `Item could not be ${action}: ${toErrorMessage(error, "unknown database error")}`,
+  );
+}
 
 export function buildItemRow(item: UpsertPayload): Record<string, unknown> {
   const itemType = item.itemType || (item.isMaterial ? "material" : "product");
@@ -90,6 +110,7 @@ export function useUpsertItem() {
         });
         throw new Error(`OFFLINE_QUEUED:${id}`);
       }
+      await requireSignedInSession();
       const payload = withBusiness(buildItemRow(item));
       if (item.id) {
         // Stock edits made in the item form are inventory movements, not a
@@ -109,7 +130,7 @@ export function useUpsertItem() {
           .eq("id", item.id)
           .select()
           .single();
-        if (error) throw new Error(`Item could not be updated: ${toErrorMessage(error, "unknown database error")}`);
+        if (error) throw itemWriteError(error, "updated");
         if (Number.isFinite(desiredStock) && Math.abs(desiredStock - currentStock) > 1e-9) {
           const { executeStockWrite } = await import("@/lib/stockWrite");
           await executeStockWrite({
@@ -130,7 +151,7 @@ export function useUpsertItem() {
         .insert({ ...catalogPayload, stock: 0 })
         .select()
         .single();
-      if (error) throw new Error(`Item could not be saved: ${toErrorMessage(error, "unknown database error")}`);
+      if (error) throw itemWriteError(error, "saved");
       // Record the initial quantity as an opening movement so the ledger
       // starts from the same balance the item was created with.
       if (initial !== 0) {
@@ -169,6 +190,7 @@ export function useDeleteItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
+      await requireSignedInSession();
       const { error } = await supabase.from("items").delete().eq("id", id);
       if (error) throw error;
     },

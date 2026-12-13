@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
@@ -11,6 +12,8 @@ import {
   mapNotificationSettings,
 } from "@/lib/notifications/mappers";
 import { NOTIFICATION_KIND_META } from "@/lib/notifications/catalog";
+import { isWithinQuietHours } from "@/lib/notifications/quietHours";
+import { visibleNotificationsInQuietHours } from "@/lib/notifications/visibility";
 import type {
   AppNotification,
   NotificationKind,
@@ -31,7 +34,7 @@ const INBOX_LIMIT = 120;
  */
 export function useNotifications() {
   const businessId = useActiveBusiness();
-  return useQuery({
+  const query = useQuery({
     queryKey: ["notifications", businessId],
     queryFn: async (): Promise<AppNotification[]> => {
       let q = supabase
@@ -49,6 +52,33 @@ export function useNotifications() {
     staleTime: 20_000,
     refetchInterval: POLL.catalog,
   });
+  const { data: settings } = useNotificationSettings();
+  const { data: kinds } = useNotificationKinds();
+  const { data: policies = [] } = useNotificationPolicies();
+  const { data: preferences = [] } = useNotificationPreferences();
+  const [now, setNow] = useState(() => new Date());
+
+  // Quiet-hours boundaries are local business settings. Refresh the derived
+  // visibility without refetching the inbox, so rows reappear automatically
+  // when quiet hours end.
+  useEffect(() => {
+    if (!settings?.quietHoursEnabled) return;
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [settings?.quietHoursEnabled]);
+
+  const quiet = settings ? isWithinQuietHours(settings, now) : false;
+  const visibleData = useMemo(
+    () =>
+      visibleNotificationsInQuietHours(query.data ?? [], quiet, {
+        kinds,
+        policies,
+        preferences,
+      }),
+    [query.data, quiet, kinds, policies, preferences],
+  );
+
+  return { ...query, data: visibleData };
 }
 
 export function useUnreadCount(notifications: AppNotification[] | undefined): number {

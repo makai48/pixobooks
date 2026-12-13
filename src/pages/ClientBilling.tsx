@@ -101,7 +101,7 @@ export default function ClientBilling() {
   const { data: settings } = useShopSettings();
   const currency = settings?.currency || "USD";
   const canManage = can("finance.manage") || profile?.role?.toLowerCase() === "admin";
-  const canView = can("finance.view") || canManage;
+  const canView = can("clients.view") || can("finance.view") || canManage;
 
   const actor = profile
     ? { id: profile.id, name: profile.name, role: profile.role }

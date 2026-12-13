@@ -5,6 +5,7 @@ import { mapExpense } from "@/lib/mappers";
 import { getActiveBranchId, useActiveBranch } from "@/hooks/useBranches";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { withBusiness } from "@/lib/tenant";
+import { explainWriteError, requireWriteSession } from "@/lib/writeSession";
 import type { Expense } from "@/types";
 
 export function useExpenses() {
@@ -40,39 +41,12 @@ export function useUpsertExpense() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (e: ExpenseInput) => {
-      const payload: Record<string, unknown> = {
-        category: e.category || "General",
-        description: e.description || "",
-        amount: e.amount ?? 0,
-        expense_date: e.expenseDate || new Date().toISOString().slice(0, 10),
-        payment_method: e.paymentMethod || "cash",
-        vendor: e.vendor || null,
-        notes: e.notes || null,
-        updated_at: new Date().toISOString(),
-      };
-      if (e.id) {
-        const { data, error } = await supabase
-          .from("expenses")
-          .update(payload)
-          .eq("id", e.id)
-          .select()
-          .single();
-        if (error) throw error;
-        return mapExpense(data);
+      await requireWriteSession();
+      try {
+        return await writeExpense(e);
+      } catch (error) {
+        throw explainWriteError(error, { resource: "Expense" });
       }
-      const insertPayload = withBusiness({
-        ...payload,
-        created_by: e.createdBy || null,
-        created_by_name: e.createdByName || null,
-        branch_id: getActiveBranchId(),
-      });
-      const { data, error } = await supabase
-        .from("expenses")
-        .insert(insertPayload)
-        .select()
-        .single();
-      if (error) throw error;
-      return mapExpense(data);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses"] });
@@ -81,12 +55,51 @@ export function useUpsertExpense() {
   });
 }
 
+async function writeExpense(e: ExpenseInput) {
+  const payload: Record<string, unknown> = {
+    category: e.category || "General",
+    description: e.description || "",
+    amount: e.amount ?? 0,
+    expense_date: e.expenseDate || new Date().toISOString().slice(0, 10),
+    payment_method: e.paymentMethod || "cash",
+    vendor: e.vendor || null,
+    notes: e.notes || null,
+    updated_at: new Date().toISOString(),
+  };
+  if (e.id) {
+    const { data, error } = await supabase
+      .from("expenses")
+      .update(payload)
+      .eq("id", e.id)
+      .select()
+      .single();
+    if (error) throw error;
+    return mapExpense(data);
+  }
+  const insertPayload = withBusiness({
+    ...payload,
+    created_by: e.createdBy || null,
+    created_by_name: e.createdByName || null,
+    branch_id: getActiveBranchId(),
+  });
+  const { data, error } = await supabase
+    .from("expenses")
+    .insert(insertPayload)
+    .select()
+    .single();
+  if (error) throw error;
+  return mapExpense(data);
+}
+
 export function useDeleteExpense() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
+      await requireWriteSession();
       const { error } = await supabase.from("expenses").delete().eq("id", id);
-      if (error) throw error;
+      if (error) {
+        throw explainWriteError(error, { resource: "Expense", action: "deleted" });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses"] });

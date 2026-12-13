@@ -1637,22 +1637,26 @@ function ProfileTab({ employee, onDelete, canDelete }: { employee: Employee; onD
   const save = () => {
     if (!form.fullName.trim()) return toast.error("Full name is required");
     if (!form.name.trim()) return toast.error("Display name is required");
+    // Only send security fields when they actually changed. The profile form
+    // always carries role/PIN/active, and re-sending an unchanged NULL pin as
+    // "" used to trip the database security-field guard on unrelated edits.
+    const payload: Partial<Employee> & { id: string } = {
+      id: employee.id,
+      name: form.name,
+      fullName: form.fullName,
+      avatarUrl: form.avatarUrl,
+      phone: form.phone,
+      address: form.address,
+      hireDate: form.hireDate || null,
+      emergencyContact: form.emergencyContact,
+      emergencyContactPhone: form.emergencyContactPhone,
+      notes: form.notes,
+    };
+    if (form.role !== employee.role) payload.role = form.role;
+    if ((form.pin || "") !== (employee.pin || "")) payload.pin = form.pin;
+    if (form.active !== employee.active) payload.active = form.active;
     update.mutate(
-      {
-        id: employee.id,
-        name: form.name,
-        fullName: form.fullName,
-        role: form.role,
-        pin: form.pin,
-        active: form.active,
-        avatarUrl: form.avatarUrl,
-        phone: form.phone,
-        address: form.address,
-        hireDate: form.hireDate || null,
-        emergencyContact: form.emergencyContact,
-        emergencyContactPhone: form.emergencyContactPhone,
-        notes: form.notes,
-      },
+      payload,
       {
         onSuccess: (res) => {
           if (res?.roleSyncWarning) {
@@ -2209,10 +2213,10 @@ function PermissionsTab({ employee }: { employee: Employee }) {
     else if (preset === "cashier") { setPermsState(DEFAULT_STAFF_PERMISSIONS); setRole("Cashier"); }
     else if (preset === "manager") {
       setPermsState([
-        ...DEFAULT_STAFF_PERMISSIONS, "pos.discount", "inventory.edit", "inventory.adjust",
-        "po.view", "po.manage", "po.receive", "suppliers.view", "suppliers.manage",
+        ...DEFAULT_STAFF_PERMISSIONS, "pos.discount", "pos.view", "inventory.edit", "inventory.adjust",
+        "inventory.units", "po.view", "po.manage", "po.receive", "po.history", "suppliers.view", "suppliers.manage",
         "customers.manage", "loyalty.manage", "quotes.manage", "expenses.view", "expenses.manage",
-        "sales.view", "stats.view", "finance.view", "settings.receipt", "settings.discount",
+        "sales.view", "stats.view", "finance.view", "stocktake.count", "settings.receipt", "settings.discount",
       ]);
       setRole("Manager");
     } else if (preset === "designer") {

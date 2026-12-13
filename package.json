@@ -60,5 +60,20 @@
   "allowScripts": {
     "esbuild": true,
     "core-js": true
-  }
+  },
+  "main": "eslint.config.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/makai48/pixobooks.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/makai48/pixobooks/issues"
+  },
+  "homepage": "https://github.com/makai48/pixobooks#readme"
 }

@@ -270,7 +270,14 @@ Deno.serve(async (req) => {
 
       const timezone = timezoneMap.get(row.business_id) || "UTC";
       const quiet = withinQuietHours(settingsMap.get(row.business_id) ?? null, timezone, new Date());
-      if (quiet && !(policy?.quiet_hours_exempt ?? false)) {
+      // Attendance is a daytime operational reminder, never a quiet-hours
+      // exception. Keep this server-side rule aligned with the inbox and the
+      // settings controls, even if an old policy row says otherwise.
+      const quietHoursExempt =
+        row.kind === "attendance.missing"
+          ? false
+          : policy?.quiet_hours_exempt ?? false;
+      if (quiet && !quietHoursExempt) {
         // Held back until quiet hours end. It stays undelivered on purpose.
         skipped += 1;
         continue;

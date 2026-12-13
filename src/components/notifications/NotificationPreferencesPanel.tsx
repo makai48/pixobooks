@@ -141,7 +141,10 @@ export default function NotificationPreferencesPanel() {
             const preference = preferenceFor.get(kind.kind);
             const inApp = preference?.inAppEnabled ?? true;
             const push = preference?.pushEnabled ?? kind.allowPush;
-            const exempt = preference?.quietHoursExempt ?? null;
+            const canBreakQuietHours = kind.kind !== "attendance.missing";
+            const exempt = canBreakQuietHours
+              ? preference?.quietHoursExempt ?? null
+              : false;
 
             return (
               <div className="nt-gate-row" key={kind.kind}>
@@ -192,19 +195,22 @@ export default function NotificationPreferencesPanel() {
                     <input
                       type="checkbox"
                       checked={exempt === null ? kind.quietHoursExempt : exempt}
+                      disabled={!canBreakQuietHours}
                       onChange={(e) =>
                         savePreference.mutate({
                           kind: kind.kind,
                           inAppEnabled: inApp,
                           pushEnabled: push,
-                          quietHoursExempt: e.target.checked,
+                          quietHoursExempt: canBreakQuietHours ? e.target.checked : false,
                         })
                       }
                     />
                     <span className="nt-switch-track">
                       <span className="nt-switch-thumb" />
                     </span>
-                    <span className="nt-switch-label">Break quiet hours</span>
+                    <span className="nt-switch-label">
+                      {canBreakQuietHours ? "Break quiet hours" : "Quiet hours apply"}
+                    </span>
                   </label>
                 </div>
               </div>

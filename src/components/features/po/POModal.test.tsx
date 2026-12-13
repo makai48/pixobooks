@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
       productCategory: "goods",
       canPurchase: true,
       posVisible: false,
+      preferredSupplierId: "sup1",
+      preferredSupplierName: "Acme Ltd",
+      suppliers: [{ id: "sup1", name: "Acme Ltd" }],
     },
     {
       id: "b",
@@ -40,6 +43,26 @@ const mocks = vi.hoisted(() => ({
       productCategory: "goods",
       canPurchase: true,
       posVisible: true,
+      suppliers: [{ id: "sup1", name: "Acme Ltd" }],
+    },
+    {
+      id: "g",
+      name: "Gamma",
+      sku: "G",
+      category: "General",
+      price: 0,
+      cost: 300,
+      stock: 1,
+      baseUnit: "pc",
+      units: [],
+      isMaterial: true,
+      itemType: "material",
+      productCategory: "goods",
+      canPurchase: true,
+      posVisible: true,
+      preferredSupplierId: "sup2",
+      preferredSupplierName: "Other Ltd",
+      suppliers: [{ id: "sup2", name: "Other Ltd" }],
     },
     {
       id: "s",
@@ -149,6 +172,17 @@ describe("POModal", () => {
     expect(screen.getByRole("option", { name: "Beta" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Svc" })).toBeNull();
     expect(screen.queryByRole("option", { name: "Kit" })).toBeNull();
+  });
+
+  it("limits the material picker to the selected supplier's items", () => {
+    render(<POModal po={null} onClose={() => undefined} />);
+    chooseVendor();
+    addLine();
+    fireEvent.click(materialTriggers()[0]);
+
+    expect(screen.getByRole("option", { name: "Alpha" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Beta" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Gamma" })).toBeNull();
   });
 
   it("starts a new line blank instead of borrowing the first item", () => {

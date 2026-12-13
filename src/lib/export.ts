@@ -199,14 +199,18 @@ export async function buildExport(category: ExportCategory): Promise<Record<stri
       // references bank_deposits.
       const deposits = await tableRows("bank_deposits", "deposited_at");
       const balancing = await tableRows("daily_balancing", "balance_date");
+      const revisions = await tableRows("daily_balancing_revisions", "created_at");
+      const reconciliations = await tableRows("banking_reconciliations", "created_at");
       const orders = await tableRows("standing_orders", "next_run_date");
       return {
         exportedAt: new Date().toISOString(),
         category,
-        count: deposits.length + balancing.length + orders.length,
+        count: deposits.length + balancing.length + revisions.length + reconciliations.length + orders.length,
         rows: {
           bank_deposits: deposits,
           daily_balancing: balancing,
+          daily_balancing_revisions: revisions,
+          banking_reconciliations: reconciliations,
           standing_orders: orders,
         },
       };

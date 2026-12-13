@@ -7,6 +7,7 @@ import { useUpdateShopSettings } from "@/hooks/useShopSettings";
 import { PROTECTED_EXPENSE_CATEGORIES } from "@/types";
 import { cn } from "@/lib/utils";
 import { toErrorMessage } from "@/lib/utils";
+import { explainWriteError } from "@/lib/writeSession";
 import { useDialogA11y } from "@/lib/useDialogA11y";
 
 /**
@@ -77,7 +78,7 @@ export default function ExpenseCategoryManagerModal({
       qc.invalidateQueries({ queryKey: ["expenses"] });
       toast.success(`Renamed to "${to}"`);
     } catch (err) {
-      toast.error(toErrorMessage(err, "Rename failed"));
+      toast.error(explainWriteError(err, { resource: "Category", action: "renamed" }).message);
     } finally {
       setBusy(false);
     }
@@ -103,7 +104,7 @@ export default function ExpenseCategoryManagerModal({
       qc.invalidateQueries({ queryKey: ["expenses"] });
       toast.success(`Deleted "${name}" · existing expenses moved to General`);
     } catch (err) {
-      toast.error(toErrorMessage(err, "Delete failed"));
+      toast.error(explainWriteError(err, { resource: "Category", action: "deleted" }).message);
     } finally {
       setBusy(false);
     }

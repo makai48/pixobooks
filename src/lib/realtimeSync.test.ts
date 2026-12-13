@@ -54,6 +54,14 @@ describe("applyRowDelta", () => {
     expect(applyRowDelta(list, existing, "UPDATE")).toBe(list);
   });
 
+  it("keeps the reference when a REST row and a realtime row agree by value", () => {
+    const list = [row("a", { total: 100 })];
+    expect(applyRowDelta(list, row("a", { total: 100 }), "UPDATE")).toBe(list);
+    expect(applyRowDelta(list, row("a", { total: 101 }), "UPDATE")).not.toBe(list);
+    const wider = { ...row("a", { total: 101 }), extra: 1 };
+    expect(applyRowDelta(list, wider, "UPDATE")).not.toBe(list);
+  });
+
   it("leaves an undefined list alone", () => {
     expect(applyRowDelta(undefined, row("a"), "INSERT")).toBeUndefined();
   });

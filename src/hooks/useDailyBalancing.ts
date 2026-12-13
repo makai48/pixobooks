@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
-import { mapDailyBalancing } from "@/lib/mappers";
-import type { DailyBalancing } from "@/types";
+import { mapDailyBalancing, mapDailyBalancingRevision } from "@/lib/mappers";
+import type { DailyBalancing, DailyBalancingRevision } from "@/types";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { withBusiness } from "@/lib/tenant";
 import {
@@ -94,6 +94,48 @@ export function useUpsertDailyBalancing() {
       qc.invalidateQueries({ queryKey: ["daily_balancing"] });
       qc.invalidateQueries({ queryKey: ["daily_balancing_previous"] });
       qc.invalidateQueries({ queryKey: ["daily_balancing_range"] });
+    },
+  });
+}
+
+/**
+ * Append one later same-day balancing run.
+ *
+ * The snapshot row for a date is immutable once created, so a second
+ * banking on the same business date cannot rewrite it. Instead the run's
+ * cumulative figures land here as a revision; the snapshot stays as the
+ * first-run record and the live ledger remains the source of truth.
+ */
+export function useRecordDailyBalancingRevision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (p: DailyBalancingInput): Promise<DailyBalancingRevision> => {
+      const payload = {
+        balance_date: p.balanceDate,
+        opening_balance: p.openingBalance,
+        cash_sales: p.cashSales,
+        cash_expenses: p.cashExpenses,
+        drawings: p.drawings,
+        net_cash_flow: p.netCashFlow,
+        deposit_amount: p.depositAmount,
+        closing_balance: p.closingBalance,
+        physical_cash_count: p.physicalCashCount ?? null,
+        variance: p.variance ?? null,
+        bank_deposit_id: p.bankDepositId || null,
+        notes: p.notes || null,
+        created_by: p.actor?.id || null,
+        created_by_name: p.actor?.name || null,
+      };
+      const { data, error } = await supabase
+        .from("daily_balancing_revisions")
+        .insert(withBusiness(payload))
+        .select()
+        .single();
+      if (error) throw error;
+      return mapDailyBalancingRevision(data as Record<string, unknown>);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["daily_balancing_revisions"] });
     },
   });
 }

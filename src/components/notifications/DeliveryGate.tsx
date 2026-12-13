@@ -103,7 +103,9 @@ export default function DeliveryGate({ readOnly = false }: Props) {
             inAppEnabled: policy?.inAppEnabled ?? kind.allowInApp,
             pushEnabled: policy?.pushEnabled ?? kind.allowPush,
             quietHoursExempt:
-              policy?.quietHoursExempt ?? kind.quietHoursExempt,
+              kind.kind === "attendance.missing"
+                ? false
+                : policy?.quietHoursExempt ?? kind.quietHoursExempt,
             enabled: policy?.enabled ?? kind.enabled,
           };
 

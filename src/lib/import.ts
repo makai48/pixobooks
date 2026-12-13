@@ -192,7 +192,7 @@ function extractRowsForCategory(
       // because `daily_balancing.bank_deposit_id` references it.
       const r = (payload.rows as Record<string, unknown>) || {};
       const out: Record<string, unknown[]> = {};
-      for (const table of ["bank_deposits", "daily_balancing", "standing_orders"]) {
+      for (const table of ["bank_deposits", "daily_balancing", "daily_balancing_revisions", "banking_reconciliations", "standing_orders"]) {
         const val = r[table];
         if (Array.isArray(val)) out[table] = val;
       }

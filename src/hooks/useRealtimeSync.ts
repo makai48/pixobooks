@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase";
+import { supabase, freshClient } from "@/lib/supabase";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { mapItem, mapSale } from "@/lib/mappers";
 import {
@@ -46,6 +46,12 @@ export function useRealtimeSync(): void {
   const [status, setStatus] = useState<string>("idle");
   /** Unique per effect run: a leaving channel must never be reused. */
   const channelRun = useRef(0);
+  /** Status carried into a run: lets a watchdog recreate force a new run. */
+  const statusRef = useRef<string>("idle");
+  /** Times the watch effect has re-created a dead channel in this run. */
+  const resubscribeAttempts = useRef(0);
+  /** A throwaway client for a dead socket; null while the shared one is fine. */
+  const retryClient = useRef<ReturnType<typeof freshClient> | null>(null);
   /** Last probe observation, shared across effect runs. */
   const lastSeen = useRef<ProbeState>({ businessId: null, at: null });
   const probeInFlight = useRef(false);
@@ -99,7 +105,15 @@ export function useRealtimeSync(): void {
     if (!businessId || !visible) return;
     // A new run starts unknown: a stale SUBSCRIBED from the previous channel
     // must not suppress the probe fallback.
-    setStatus("idle");
+    const isRecreate = statusRef.current === "recreating";
+    if (isRecreate) {
+      resubscribeAttempts.current = 0;
+      setStatus("idle");
+      statusRef.current = "idle";
+      void qc.invalidateQueries({ queryKey: ["sales"] });
+    } else {
+      setStatus("idle");
+    }
 
     // This run's channel is the only one allowed to report status or patch.
     let alive = true;
@@ -188,7 +202,7 @@ export function useRealtimeSync(): void {
       }
     };
 
-    const channel = supabase
+    const channel = (retryClient.current ?? supabase)
       .channel(`sync:${businessId}:${runId}`)
       .on(
         "postgres_changes",
@@ -214,6 +228,8 @@ export function useRealtimeSync(): void {
         // A superseded channel's late callback must not clobber the status.
         if (!alive) return;
         setStatus(next);
+        statusRef.current = next;
+        if (next === "SUBSCRIBED") resubscribeAttempts.current = 0;
         // Readable from the console in production: __realtimeStatus
         if (typeof window !== "undefined") {
           (window as unknown as { __realtimeStatus?: string }).__realtimeStatus =
@@ -233,9 +249,36 @@ export function useRealtimeSync(): void {
       refreshHeldTickets.cancel();
       refreshItems.cancel();
       refreshNotifications.cancel();
-      void supabase.removeChannel(channel);
+      void (retryClient.current ?? supabase).removeChannel(channel);
     };
   }, [businessId, visible, qc]);
+
+  // Watchdog: CHANNEL_ERROR / TIMED_OUT / CLOSED means the socket is dead and
+  // will never recover on its own (the client has no reconnect call). Recreate
+  // the channel on a fresh client so patches resume, and invalidate the feed
+  // once - events in the gap are recovered by a read, not by replay.
+  useEffect(() => {
+    if (!businessId || !visible) return;
+    if (status !== "CHANNEL_ERROR" && status !== "TIMED_OUT" && status !== "CLOSED") return;
+    resubscribeAttempts.current += 1;
+    if (resubscribeAttempts.current > 3) {
+      // Give up on the socket; the probe below keeps the list honest.
+      setStatus("idle");
+      return;
+    }
+    if (!retryClient.current) retryClient.current = freshClient();
+    const timer = setTimeout(() => {
+      // A live channel that has since subscribed wins: only force a new run
+      // when we are still watching a dead one.
+      statusRef.current = "recreating";
+      setStatus((current) =>
+        current === "CHANNEL_ERROR" || current === "TIMED_OUT" || current === "CLOSED" || current === "idle"
+          ? "recreating"
+          : current,
+      );
+    }, 2_000);
+    return () => clearTimeout(timer);
+  }, [status, businessId, visible]);
 
   // Backstop: while the socket is not subscribed (offline, publication
   // missing, auth error) a ~200-byte probe notices a new sale and refreshes

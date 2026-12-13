@@ -11,10 +11,10 @@ import {
   Repeat,
   ArrowDownRight,
   ArrowUpRight,
+  ArrowRightLeft,
   Scale,
   CheckCircle2,
   Info,
-  Pencil,
   ReceiptText,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,8 +25,8 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   useBankDeposits,
   useCreateBankDeposit,
-  useDeleteBankDeposit,
-  useUpdateBankDeposit,
+  useBankingReconciliations,
+  usePostBankingReconciliation,
   useMostRecentBankAccount,
 } from "@/hooks/useBankDeposits";
 import {
@@ -36,8 +36,17 @@ import {
 } from "@/hooks/useStandingOrders";
 import {
   useUpsertDailyBalancing,
+  useRecordDailyBalancingRevision,
+  useDailyBalancing,
   useLiveOpeningBalance,
 } from "@/hooks/useDailyBalancing";
+import {
+  effectiveBankingValues,
+  bankingValuesChanged,
+  isReconciliationEntry,
+  latestReconciliationFor,
+} from "@/lib/bankingReconciliation";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 import { useClientReceivablesTotals } from "@/hooks/useClients";
 import { cn, formatCurrency, formatDate, formatDateTime, formatMoney, todayISO, localISODate, toErrorMessage } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
@@ -97,7 +106,7 @@ export default function FinancialStatements() {
     can("finance.orders.delete") ||
     can("finance.view");
   const canRecordBanking = can("finance.bank.manage") || can("finance.manage");
-  const canDeleteBanking = can("finance.bank.delete") || can("finance.manage");
+  const canReconcileBanking = can("finance.bank.reconcile");
   const canManageOrders = can("finance.orders.manage") || can("finance.manage");
   const canDeleteOrders = can("finance.orders.delete") || can("finance.manage");
 
@@ -121,7 +130,7 @@ export default function FinancialStatements() {
   const [balancingOpen, setBalancingOpen] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
   const [editOrder, setEditOrder] = useState<StandingOrder | null>(null);
-  const [editDeposit, setEditDeposit] = useState<BankDeposit | null>(null);
+  const [reconcileDeposit, setReconcileDeposit] = useState<BankDeposit | null>(null);
 
   // Permissions can change while the page is open (another admin edits them).
   // Never leave the user parked on a tab they can no longer see.
@@ -141,6 +150,7 @@ export default function FinancialStatements() {
       ? today
       : localISODate(new Date(year, month + 1, 0));
   const { data: deposits = [] } = useBankDeposits(from, to);
+  const { data: reconciliations = [] } = useBankingReconciliations();
   const { data: orders = [] } = useStandingOrders();
   const currency = settings?.currency || "USD";
   const ledger = useClientReceivablesTotals();
@@ -372,23 +382,28 @@ export default function FinancialStatements() {
 
       {(canCashbook || canBank) && deposits.length > 0 && (
         <div className="paper-card td-card">
-          <div className="td-kicker mb-1.5 md:mb-2">Recent daily banking entries</div>
+          <div className="td-kicker mb-1">Recent daily banking entries</div>
+          <div className="text-[10px] md:text-[11px] text-ink-mute mb-1.5">
+            Entries are permanent. Corrections are posted as reconciliations,
+            never by editing or deleting the original.
+          </div>
           <DepositsList
             deposits={deposits}
             currency={currency}
-            canEdit={canRecordBanking}
-            canDelete={canDeleteBanking}
-            onEdit={setEditDeposit}
+            canReconcile={canReconcileBanking}
+            reconciliations={reconciliations}
+            onReconcile={setReconcileDeposit}
           />
         </div>
       )}
 
-      {editDeposit && (
-        <BankDepositModal
-          deposit={editDeposit}
+      {reconcileDeposit && (
+        <ReconciliationModal
+          deposit={reconcileDeposit}
+          reconciliations={reconciliations}
           currency={currency}
           actor={profile ? { id: profile.id, name: profile.name, role: profile.role } : undefined}
-          onClose={() => setEditDeposit(null)}
+          onClose={() => setReconcileDeposit(null)}
         />
       )}
     </div>
@@ -557,140 +572,280 @@ function StandingOrdersView({ orders, onEdit, currency, canEdit, canDelete }: {
   );
 }
 
-function DepositsList({ deposits, currency, canEdit, canDelete, onEdit }: {
+function DepositsList({ deposits, currency, canReconcile, reconciliations, onReconcile }: {
   deposits: BankDeposit[]; currency: string;
-  canEdit: boolean; canDelete: boolean; onEdit: (d: BankDeposit) => void;
+  canReconcile: boolean;
+  reconciliations: import("@/types").BankingReconciliation[];
+  onReconcile: (d: BankDeposit) => void;
 }) {
-  const del = useDeleteBankDeposit();
   return (
     <div className="divide-y">
-      {deposits.map((d) => (
-        <div key={d.id} className="py-1 md:py-2 flex items-center justify-between td-body gap-2">
-          <div className="min-w-0">
-            <div className="font-semibold truncate">{d.bankName || "Bank"} · {d.reference || "no ref"}</div>
-            <div className="td-hint truncate">{formatDate(d.depositedAt)} · {d.createdByName || "—"}</div>
+      {deposits.map((d) => {
+        const compensating = isReconciliationEntry(d);
+        const latest = compensating ? null : latestReconciliationFor(reconciliations, d.id);
+        const effective = latest ? effectiveBankingValues(d, reconciliations) : null;
+        return (
+          <div key={d.id} className="py-1.5 md:py-2 flex items-center justify-between td-body gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold truncate">{d.bankName || "Bank"} · {d.reference || "no ref"}</span>
+                {d.fromSource === "reconciliation_reversal" && (
+                  <span className="chip shrink-0 border border-danger/30 bg-danger/10 px-1.5 py-0 text-[8px] text-danger md:text-[9px]">Reversal</span>
+                )}
+                {d.fromSource === "reconciliation" && (
+                  <span className="chip shrink-0 border border-cyan-reg/30 bg-cyan-reg/10 px-1.5 py-0 text-[8px] text-cyan-reg md:text-[9px]">Corrected</span>
+                )}
+                {latest && (
+                  <span className="chip shrink-0 border border-warning/30 bg-warning/10 px-1.5 py-0 text-[8px] text-warning-ink md:text-[9px]">Reconciled</span>
+                )}
+              </div>
+              <div className="td-hint truncate">
+                {formatDate(d.depositedAt)} · {d.createdByName || "—"}
+                {effective && (
+                  <span className="num">
+                    {" "}· effective {formatMoney(effective.amount, currency)} · {formatDate(effective.depositedAt)}
+                    {effective.bankName ? ` · ${effective.bankName}` : ""}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1 md:gap-2 shrink-0">
+              <span className={cn("num font-semibold whitespace-nowrap", d.amount < 0 && "text-danger")}>{formatMoney(d.amount, currency)}</span>
+              {canReconcile && !compensating && (
+                <button
+                  onClick={() => onReconcile(d)}
+                  className="btn btn-ghost h-10 w-10 min-h-10 min-w-10 md:h-8 md:w-8 md:min-h-8 md:min-w-8 p-0 tap-target"
+                  aria-label={`Reconcile banking entry ${d.bankName || "bank"} ${formatMoney(d.amount, currency)}`}
+                  title="Reconcile (post a correction)"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                </button>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-1 md:gap-2 shrink-0">
-            <span className="num font-semibold whitespace-nowrap">{formatMoney(d.amount, currency)}</span>
-            {canEdit && (
-              <button onClick={() => onEdit(d)} className="btn btn-ghost h-6 w-6 md:h-7 md:w-7 p-0" title="Edit deposit">
-                <Pencil className="w-3 h-3 md:w-3.5 md:h-3.5" />
-              </button>
-            )}
-            {canDelete && (
-              <button onClick={() => confirm("Delete this deposit?") && del.mutate(d.id, { onSuccess: () => toast.success("Deleted"), onError: (err) => toast.error(toErrorMessage(err, "This deposit could not be deleted. It may fall in a daily-balanced period.")) })} className="btn btn-ghost h-6 w-6 md:h-7 md:w-7 p-0 text-danger" title="Delete">
-                <Trash2 className="w-3 h-3 md:w-3.5 md:h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
-/** Edit an existing till → bank deposit. Posting a deposit is the "create"
- *  side of the bank statement (Daily Balancing); this is the "update" side.
- *  Gated by `finance.bank.manage`. */
-function BankDepositModal({ deposit, currency, actor, onClose }: {
-  deposit: BankDeposit; currency: string;
+/**
+ * Post a reconciliation correction for one banking entry.
+ *
+ * The original entry is never edited or deleted. Submitting posts a
+ * compensating reversal + corrected entry dated today (through the
+ * permission-checked RPC) and leaves a permanent audit row linking
+ * them. Only accounts holding `finance.bank.reconcile` see the entry
+ * point; the database enforces the same rule.
+ */
+function ReconciliationModal({ deposit, reconciliations, currency, actor, onClose }: {
+  deposit: BankDeposit;
+  reconciliations: import("@/types").BankingReconciliation[];
+  currency: string;
   actor?: { id: string; name: string; role?: string };
   onClose: () => void;
 }) {
-  const update = useUpdateBankDeposit();
-  const [amount, setAmount] = useState(deposit.amount);
-  const [depositedAt, setDepositedAt] = useState(deposit.depositedAt);
-  const [bankName, setBankName] = useState(deposit.bankName || "");
-  const [reference, setReference] = useState(deposit.reference || "");
-  const [notes, setNotes] = useState(deposit.notes || "");
+  const postingDate = todayISO();
+  const effective = effectiveBankingValues(deposit, reconciliations);
+  const latest = latestReconciliationFor(reconciliations, deposit.id);
+  const post = usePostBankingReconciliation();
+  const panelRef = useDialogA11y<HTMLDivElement>(onClose);
+  const [amount, setAmount] = useState(effective.amount);
+  const [correctedDate, setCorrectedDate] = useState(effective.depositedAt);
+  const [bankName, setBankName] = useState(effective.bankName || "");
+  const [reference, setReference] = useState(effective.reference || "");
+  const [notes, setNotes] = useState(effective.notes || "");
+  const [reason, setReason] = useState("");
+  const [evidenceReference, setEvidenceReference] = useState("");
+  // One operation id per dialog session: retrying after a network hiccup
+  // returns the existing posting instead of doubling the correction.
+  const [operationId] = useState(() =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!Number.isFinite(amount) || amount <= 0) return toast.error("Amount must be greater than 0");
-    if (!depositedAt) return toast.error("Date required");
+    const reasonText = reason.trim();
+    if (!reasonText) return toast.error("A reconciliation reason is required");
+    if (!Number.isFinite(amount) || amount < 0) {
+      return toast.error("Corrected amount must be zero or more");
+    }
+    if (!correctedDate) return toast.error("Corrected banking date is required");
+    if (correctedDate > postingDate) {
+      return toast.error("Corrected banking date cannot be in the future");
+    }
+    const after = {
+      amount,
+      depositedAt: correctedDate,
+      bankName: bankName.trim() || null,
+      reference: reference.trim() || null,
+      notes: notes.trim() || null,
+    };
+    if (!bankingValuesChanged(effective, after)) {
+      return toast.error("No change to reconcile — adjust a value first");
+    }
     try {
-      await update.mutateAsync({
-        id: deposit.id,
-        amount,
-        depositedAt,
-        bankName: bankName.trim() || null,
-        reference: reference.trim() || null,
-        notes: notes.trim() || null,
+      const result = await post.mutateAsync({
+        originalDepositId: deposit.id,
+        correctedAmount: amount,
+        correctedDepositedAt: correctedDate,
+        correctedBankName: after.bankName,
+        correctedReference: after.reference,
+        correctedNotes: after.notes,
+        postingDate,
+        reason: reasonText,
+        evidenceReference: evidenceReference.trim() || null,
+        operationId,
         actor,
       });
-      toast.success("Bank entry updated");
+      toast.success(
+        result.duplicate
+          ? "This reconciliation was already posted — no duplicate created"
+          : `Reconciliation posted · delta ${formatCurrency(result.amountDelta ?? amount - effective.amount, currency)}`,
+      );
       onClose();
     } catch (err) {
-      toast.error(toErrorMessage(err, "Failed"));
+      toast.error(toErrorMessage(err, "Reconciliation could not be posted"));
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-2 md:p-4 animate-fade-in">
-      <div className="paper-card w-full max-w-md overflow-hidden max-h-[95dvh] flex flex-col">
-        <div className="p-2.5 md:p-4 border-b flex items-center justify-between shrink-0">
-          <div>
-            <div className="td-kicker">Bank statement</div>
-            <h2 className="td-title">Edit bank entry</h2>
+    <div className="fixed inset-0 z-50 bg-ink/50 flex items-end md:items-center justify-center p-0 md:p-4 animate-fade-in">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="banking-reconciliation-title"
+        tabIndex={-1}
+        className="paper-card w-full max-w-md overflow-hidden max-h-[95dvh] flex flex-col"
+      >
+        <div className="p-2.5 md:p-4 border-b flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <div className="td-kicker">Bank statement · reconciliation</div>
+            <h2 id="banking-reconciliation-title" className="td-title truncate">Reconcile banking entry</h2>
           </div>
-          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-ghost h-7 w-7 md:h-9 md:w-9 p-0 tap-target"><X className="w-4 h-4" /></button>
+          <button aria-label="Close" title="Close" onClick={onClose} className="btn btn-outline btn-sm h-10 w-10 min-h-10 min-w-10 md:h-9 md:w-9 p-0 shrink-0 tap-target">
+            <X className="w-4 h-4" />
+          </button>
         </div>
-        <form onSubmit={submit} className="p-2.5 md:p-4 space-y-2 md:space-y-3 overflow-auto scroll-lined">
-          <div className="grid grid-cols-2 gap-2 md:gap-3">
-            <div>
-              <label htmlFor="fs-edit-deposit-amount" className="td-label">Amount ({currency})</label>
-              <AmountInput
-                id="fs-edit-deposit-amount"
-                min={0}
-                step="0.01"
-                value={amount || ""}
-                onChange={(v) => setAmount(v || 0)}
-                className="input input-sm mt-1 num text-right"
-                ariaLabel="Deposit amount"
-              />
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+          <div className="p-2.5 md:p-4 space-y-2 md:space-y-3 overflow-auto scroll-lined">
+            <div className="rounded-md border border-line/60 bg-paper/60 px-2.5 py-2 md:px-3">
+              <div className="text-[9px] md:text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                Original entry — permanent
+              </div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] md:text-xs">
+                <span className="num font-bold">{formatMoney(deposit.amount, currency)}</span>
+                <span>{formatDate(deposit.depositedAt)}</span>
+                <span className="text-ink-mute truncate">{deposit.bankName || "Bank"}{deposit.reference ? ` · ${deposit.reference}` : ""}</span>
+              </div>
+              <div className="mt-0.5 text-[10px] md:text-[11px] text-ink-mute">
+                Recorded {formatDateTime(deposit.createdAt)}{deposit.createdByName ? ` · ${deposit.createdByName}` : ""}
+                {latest && (
+                  <>
+                    {" "}· currently effective{" "}
+                    <span className="num font-semibold text-ink">{formatMoney(effective.amount, currency)}</span>
+                    {" · "}{formatDate(effective.depositedAt)}
+                  </>
+                )}
+              </div>
+              <div className="mt-1 text-[10px] md:text-[11px] leading-relaxed text-ink-mute">
+                This entry cannot be edited or deleted. Posting below adds
+                compensating entries dated {formatDate(postingDate)} and keeps
+                the original exactly as recorded.
+              </div>
             </div>
-            <div>
-              <label htmlFor="fs-edit-deposit-date" className="td-label">Date</label>
-              <GlassDatePicker
-                id="fs-edit-deposit-date"
-                value={depositedAt}
-                onChange={setDepositedAt}
-                ariaLabel="Deposit date"
-                className="input input-sm select-glass mt-1"
-              />
-            </div>
-            <div className="col-span-2">
-              <label htmlFor="fs-edit-deposit-bank" className="td-label">Bank / Account</label>
-              <input
-                id="fs-edit-deposit-bank"
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-                className="input input-sm mt-1"
-              />
-            </div>
-            <div className="col-span-2">
-              <label htmlFor="fs-edit-deposit-ref" className="td-label">Reference / Slip #</label>
-              <input
-                id="fs-edit-deposit-ref"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                className="input input-sm mt-1 num"
-              />
-            </div>
-            <div className="col-span-2">
-              <label htmlFor="fs-edit-deposit-notes" className="td-label">Notes</label>
-              <textarea
-                id="fs-edit-deposit-notes"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="input input-sm mt-1 min-h-12 md:min-h-16"
-              />
+
+            <div className="td-kicker">Corrected values</div>
+            <div className="grid grid-cols-2 gap-2 md:gap-3">
+              <div>
+                <label htmlFor="fs-reconcile-amount" className="td-label">Corrected amount ({currency})</label>
+                <AmountInput
+                  id="fs-reconcile-amount"
+                  min={0}
+                  step="0.01"
+                  value={amount || ""}
+                  onChange={(v) => setAmount(v || 0)}
+                  placeholder="0"
+                  className="input input-sm mt-1 num text-right"
+                  ariaLabel="Corrected deposit amount"
+                />
+              </div>
+              <div>
+                <label htmlFor="fs-reconcile-date" className="td-label">Corrected banking date</label>
+                <GlassDatePicker
+                  id="fs-reconcile-date"
+                  value={correctedDate}
+                  onChange={setCorrectedDate}
+                  ariaLabel="Corrected banking date"
+                  className="input input-sm select-glass mt-1"
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="fs-reconcile-bank" className="td-label">Bank / Account</label>
+                <input
+                  id="fs-reconcile-bank"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  className="input input-sm mt-1"
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="fs-reconcile-ref" className="td-label">Reference / Slip #</label>
+                <input
+                  id="fs-reconcile-ref"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  className="input input-sm mt-1 num"
+                />
+              </div>
+              <div>
+                <span className="td-label">Posting date</span>
+                <div className="input input-sm mt-1 num flex items-center pointer-events-none truncate">
+                  {formatDate(postingDate)}
+                </div>
+              </div>
+              <div>
+                <label htmlFor="fs-reconcile-evidence" className="td-label">Evidence ref (optional)</label>
+                <input
+                  id="fs-reconcile-evidence"
+                  value={evidenceReference}
+                  onChange={(e) => setEvidenceReference(e.target.value)}
+                  className="input input-sm mt-1 num"
+                  placeholder="Bank slip / statement line"
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="fs-reconcile-notes" className="td-label">Corrected notes</label>
+                <textarea
+                  id="fs-reconcile-notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="input input-sm mt-1 min-h-10 md:min-h-12"
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="fs-reconcile-reason" className="td-label">Reason for correction (required)</label>
+                <textarea
+                  id="fs-reconcile-reason"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  className="input input-sm mt-1 min-h-12 md:min-h-16"
+                  placeholder="e.g. Bank slip total differs from the amount keyed at banking"
+                />
+                <div className="td-hint mt-1">
+                  The reason is permanent and auditable. The correction is
+                  dated today; it does not rewrite the banked day.
+                </div>
+              </div>
             </div>
           </div>
-          <div className="flex justify-end gap-1.5 md:gap-2 pt-1.5 md:pt-2 border-t">
-            <button type="button" onClick={onClose} className="btn btn-outline btn-sm">Cancel</button>
-            <button type="submit" disabled={update.isPending} className="btn btn-primary btn-sm">
-              {update.isPending ? "Saving..." : "Save changes"}
+          <div className="flex shrink-0 justify-end gap-1.5 md:gap-2 border-t p-2.5 md:p-3">
+            <button type="button" onClick={onClose} className="btn btn-outline btn-sm min-h-11 md:min-h-9">Cancel</button>
+            <button type="submit" disabled={post.isPending} className="btn btn-primary btn-sm min-h-11 md:min-h-9">
+              {post.isPending ? "Posting..." : "Post reconciliation"}
             </button>
           </div>
         </form>
@@ -747,6 +902,8 @@ function DailyBalancingModal({ onClose, currency, actor }: {
   const qc = useQueryClient();
   const create = useCreateBankDeposit();
   const persistBalancing = useUpsertDailyBalancing();
+  const { data: existingSnapshot } = useDailyBalancing(today);
+  const recordRevision = useRecordDailyBalancingRevision();
   const { data: liveLedger, isLoading: bfLoading } = useLiveOpeningBalance(today);
   const { data: mruBank } = useMostRecentBankAccount();
   const { data: todayDeposits = [] } = useBankDeposits(today, today);
@@ -881,13 +1038,15 @@ function DailyBalancingModal({ onClose, currency, actor }: {
         setSessionBanked((s) => s + depositAmount);
       }
 
-      // The snapshot's opening_balance is the FROZEN b/f, and the
-      // deposit total is cumulative for the day, so re-balancing after
-      // later transactions only ever extends the chain — it can never
-      // rewrite it. Physical count and variance are stored SEPARATELY —
-      // they never affect the calculated b/f → c/d chain.
+      // The snapshot's opening_balance is the FROZEN b/f, and the deposit
+      // total is cumulative for the day. The snapshot row itself is
+      // immutable once created: the first balancing of the day creates it,
+      // and a later same-day run appends a revision with the updated
+      // cumulative figures instead of rewriting it. Physical count and
+      // variance are stored SEPARATELY — they never affect the calculated
+      // b/f → c/d chain.
       const totalBanked = alreadyBankedToday + depositAmount;
-      await persistBalancing.mutateAsync({
+      const figures = {
         balanceDate: today,
         openingBalance,
         cashSales,
@@ -901,7 +1060,12 @@ function DailyBalancingModal({ onClose, currency, actor }: {
         bankDepositId: depositId,
         notes: notes || null,
         actor,
-      });
+      };
+      if (existingSnapshot) {
+        await recordRevision.mutateAsync(figures);
+      } else {
+        await persistBalancing.mutateAsync(figures);
+      }
     } catch (err) {
       toast.error(
         depositId
@@ -948,7 +1112,7 @@ function DailyBalancingModal({ onClose, currency, actor }: {
     setPhysicalCashCount("");
   };
 
-  const saving = create.isPending || persistBalancing.isPending;
+  const saving = create.isPending || persistBalancing.isPending || recordRevision.isPending;
 
   return (
     <div className="balancing-sheet fixed inset-0 z-50 bg-ink/50 flex items-end md:items-center justify-center p-0 md:p-4 animate-fade-in">

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useItems } from "@/hooks/useItems";
+import { useSuppliers } from "@/hooks/useSuppliers";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useUpsertPO } from "@/hooks/usePurchaseOrders";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
@@ -14,9 +15,31 @@ import AmountInput from "@/components/ui/AmountInput";
 import MoneyText from "@/components/ui/MoneyText";
 import VendorSelect from "@/components/features/suppliers/VendorSelect";
 import { relatedUoms, validateTransactionQty, convertQuantity } from "@/lib/uom";
-import type { POLine, POStatus, PurchaseOrder } from "@/types";
+import type { Item, POLine, POStatus, PurchaseOrder } from "@/types";
 import { toErrorMessage } from "@/lib/utils";
 import { useDialogA11y } from "@/lib/useDialogA11y";
+
+const normSupplier = (value?: string | null) =>
+  (value || "").trim().toLowerCase();
+
+/** An item belongs to the selected supplier when it is their preferred item
+ *  or names them in its supplier list. Matching by supplier id covers a
+ *  renamed supplier whose snapshot name on the item is stale. */
+function itemMatchesSupplier(
+  item: Item,
+  vendorName: string,
+  vendorId?: string | null,
+): boolean {
+  const vendor = normSupplier(vendorName);
+  if (!vendor) return true;
+  if (vendorId && item.preferredSupplierId === vendorId) return true;
+  if (normSupplier(item.preferredSupplierName) === vendor) return true;
+  return (item.suppliers || []).some(
+    (supplier) =>
+      (!!vendorId && supplier.id === vendorId) ||
+      normSupplier(supplier.name) === vendor,
+  );
+}
 
 export default function POModal({
   po,
@@ -30,6 +53,7 @@ export default function POModal({
 }) {
   const { profile } = useAuth();
   const { data: items = [], refetch: refetchItems } = useItems();
+  const { data: suppliers = [] } = useSuppliers();
   const { data: settings } = useShopSettings();
   const { data: conversions = [] } = useUnitConversions();
   const { data: uoms = [] } = useUoms();
@@ -38,18 +62,20 @@ export default function POModal({
   const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   const unitOptions = (matId: string): string[] => {
-    const mat = materials.find((m) => m.id === matId);
+    const mat = allMaterials.find((m) => m.id === matId);
     const purchase = mat?.purchaseUnit || mat?.baseUnit || "pc";
     const base = mat?.baseUnit || "pc";
     return Array.from(new Set([...relatedUoms(purchase, conversions, [], uoms), base]))
       .sort((a, b) => a.localeCompare(b));
   };
 
+  const [vendor, setVendor] = useState(initial?.vendor ?? "");
+
   // Every purchasable inventory item is orderable — not only rows flagged as
   // raw materials. An item added in Inventory (including a "ready" product)
   // must appear here as soon as the modal opens, so the list follows the
   // Purchase Orders channel rather than the older isMaterial flag.
-  const materials = useMemo(
+  const allMaterials = useMemo(
     () =>
       items.filter(
         (i) =>
@@ -59,7 +85,25 @@ export default function POModal({
       ),
     [items]
   );
-  const [vendor, setVendor] = useState(initial?.vendor ?? "");
+
+  // Once a supplier is chosen, the picker only offers that supplier's items.
+  // With no supplier selected the full purchasable catalog stays available.
+  const selectedSupplier = useMemo(
+    () =>
+      suppliers.find(
+        (supplier) => normSupplier(supplier.name) === normSupplier(vendor),
+      ),
+    [suppliers, vendor],
+  );
+  const materials = useMemo(
+    () =>
+      vendor.trim()
+        ? allMaterials.filter((item) =>
+            itemMatchesSupplier(item, vendor, selectedSupplier?.id),
+          )
+        : allMaterials,
+    [allMaterials, vendor, selectedSupplier],
+  );
   const [expected, setExpected] = useState("");
   const [status, setStatus] = useState<POStatus>("draft");
   const [notes, setNotes] = useState("");
@@ -92,19 +136,19 @@ export default function POModal({
   // catalog is known, show their effective packing unit so the picker never
   // reads "Unit" on a row that already has a material and cost.
   useEffect(() => {
-    if (!materials.length) return;
+    if (!allMaterials.length) return;
     setLines((prev) => {
       let changed = false;
       const next = prev.map((l) => {
         if (l.unit || !l.materialId) return l;
-        const m = materials.find((x) => x.id === l.materialId);
+        const m = allMaterials.find((x) => x.id === l.materialId);
         if (!m) return l;
         changed = true;
         return { ...l, unit: m.purchaseUnit || m.baseUnit };
       });
       return changed ? next : prev;
     });
-  }, [materials]);
+  }, [allMaterials]);
 
   /** First missing field on a line, in the order the row reads. */
   const lineIssue = (l: POLine): string | null => {
@@ -116,7 +160,12 @@ export default function POModal({
   };
 
   const addLine = () => {
-    if (!materials.length) return toast.error("Add a purchasable item in Inventory first");
+    if (!allMaterials.length) return toast.error("Add a purchasable item in Inventory first");
+    if (vendor.trim() && !materials.length) {
+      return toast.error(
+        `No items are linked to ${vendor.trim()} yet. Link an item to this supplier in Inventory first.`,
+      );
+    }
     // A new line cannot start until the highlighted one is complete.
     if (activeLine && lines.includes(activeLine)) {
       const issue = lineIssue(activeLine);
@@ -148,7 +197,7 @@ export default function POModal({
   };
 
   const selectMat = (idx: number, matId: string) => {
-    const m = materials.find((x) => x.id === matId);
+    const m = allMaterials.find((x) => x.id === matId);
     if (!m) {
       updateLine(idx, { materialId: "", name: "", unit: "", unitCost: 0 });
       return;
@@ -184,7 +233,21 @@ export default function POModal({
     for (const l of lines) {
       const issue = lineIssue(l);
       if (issue) return toast.error(issue);
-      const mat = materials.find((m) => m.id === l.materialId);
+      const mat = allMaterials.find((m) => m.id === l.materialId) ||
+        materials.find((m) => m.id === l.materialId);
+      // A new PO may only contain the selected supplier's items. Existing
+      // drafts keep their saved lines; only new selections are constrained
+      // by the filtered picker.
+      if (
+        !po &&
+        mat &&
+        vendor.trim() &&
+        !itemMatchesSupplier(mat, vendor, selectedSupplier?.id)
+      ) {
+        return toast.error(
+          `"${l.name}" is not supplied by ${vendor.trim()}. Remove it or choose another supplier.`,
+        );
+      }
       const base = mat?.baseUnit || "pc";
       const unit = l.unit || mat?.purchaseUnit || base;
       // A defined conversion path is what matters - not the unit family.
@@ -313,7 +376,7 @@ export default function POModal({
               <button
                 type="button"
                 onClick={addLine}
-                disabled={materials.length === 0}
+                disabled={allMaterials.length === 0}
                 className="btn btn-outline btn-sm shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 md:w-4 md:h-4" /> Add line
@@ -333,9 +396,30 @@ export default function POModal({
                   const lineTotal = l.qty * l.unitCost;
                   // A blank row must not silently inherit the catalog's first
                   // item, so every picker starts on an explicit empty choice.
+                  // The choices are the selected supplier's items; a line
+                  // already carrying another item keeps that item visible so
+                  // its quantity/cost remain editable and auditable.
+                  const currentMaterial = l.materialId
+                    ? allMaterials.find((m) => m.id === l.materialId)
+                    : undefined;
+                  const choiceMaterials =
+                    currentMaterial &&
+                    !materials.some((m) => m.id === currentMaterial.id)
+                      ? [currentMaterial, ...materials]
+                      : materials;
                   const materialChoices = [
-                    { value: "", label: materials.length ? "Select material…" : "No items" },
-                    ...materials.map((m) => ({ value: m.id, label: m.name })),
+                    {
+                      value: "",
+                      label: !allMaterials.length
+                        ? "No items"
+                        : vendor.trim() && !materials.length
+                        ? "No items for supplier"
+                        : "Select material…",
+                    },
+                    ...(!currentMaterial && l.materialId
+                      ? [{ value: l.materialId, label: l.name || l.materialId }]
+                      : []),
+                    ...choiceMaterials.map((m) => ({ value: m.id, label: m.name })),
                   ];
                   const unitChoices = [
                     { value: "", label: "Unit" },

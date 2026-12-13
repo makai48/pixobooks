@@ -69,7 +69,7 @@ function movementLabel(row: PurchaseHistoryRow): string {
 
 export default function PurchaseHistory() {
   const { can } = useAuth();
-  const canView = can("po.view") || can("inventory.view") || can("settings.manage");
+  const canView = can("po.history") || can("po.view") || can("inventory.view") || can("settings.manage");
   const canExport = can("reports.export") || can("settings.manage");
   const {
     data: purchaseOrders = [],

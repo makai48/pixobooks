@@ -176,9 +176,11 @@ export type Customer = {
 export type Permission =
   // Sales
   | "pos.sell"
+  | "pos.view"
   | "pos.discount"
   | "pos.hold"
   | "pos.refund"
+  | "pos.void"
   | "pos.credit"
   // Inventory
   | "inventory.view"
@@ -186,11 +188,21 @@ export type Permission =
   | "inventory.delete"
   | "inventory.adjust"
   | "inventory.import"
+  | "inventory.units"
+  | "inventory.clone"
+  | "inventory.bom"
   // Purchase Orders
   | "po.view"
   | "po.manage"
   | "po.receive"
   | "po.delete"
+  | "po.history"
+  | "po.settle"
+  // Stock taking & stock sharing
+  | "stocktake.count"
+  | "stocktake.apply"
+  | "stocksharing.view"
+  | "stocksharing.manage"
   // Suppliers
   | "suppliers.view"
   | "suppliers.manage"
@@ -220,11 +232,15 @@ export type Permission =
   | "finance.bank.view"
   | "finance.bank.manage"
   | "finance.bank.delete"
+  | "finance.bank.reconcile"
   | "finance.pnl.view"
   | "finance.vat.view"
   | "finance.orders.view"
   | "finance.orders.manage"
   | "finance.orders.delete"
+  | "finance.till"
+  | "finance.settle"
+  | "finance.supplierPay"
   // Admin
   | "employees.manage"
   | "employees.delete"
@@ -250,15 +266,41 @@ export type Permission =
   | "settings.categories"
   | "settings.export"
   | "settings.wipe"
+  | "settings.branches"
+  | "settings.backups"
+  | "settings.import"
   | "audit.view"
-  | "password.approve";
+  | "password.approve"
+  // Clients, notifications & workspace (fine-grained)
+  | "clients.view"
+  | "clients.manage"
+  | "clients.invoice"
+  | "clients.payment"
+  | "clients.rate"
+  | "notifications.manage"
+  | "business.manage"
+  | "branches.manage"
+  | "realtime.view";
 
 export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[] = [
+  // Workspace & administration. Grantees still need the feature's own
+  // permission for the screen it opens.
+  { key: "business.manage", label: "Create & switch businesses", group: "Workspace" },
+  { key: "branches.manage", label: "Create, switch & delete branches", group: "Workspace" },
+  { key: "settings.branches", label: "Edit branches in Settings", group: "Workspace" },
+  { key: "realtime.view", label: "Live updates (realtime sync)", group: "Workspace" },
+  { key: "notifications.manage", label: "Manage notification rules & quiet hours", group: "Workspace" },
   // Sales
   { key: "pos.sell", label: "Ring up sales", group: "Sales" },
+  { key: "pos.view", label: "View the POS", group: "Sales" },
   { key: "pos.discount", label: "Apply discounts", group: "Sales" },
   { key: "pos.hold", label: "Hold & resume tickets", group: "Sales" },
   { key: "pos.refund", label: "Process refunds", group: "Sales" },
+  { key: "pos.void", label: "Void sales from the POS", group: "Sales" },
+  { key: "pos.credit", label: "Accept credit / partial payments", group: "Sales" },
+  { key: "pos.hold", label: "Hold & resume tickets", group: "Sales" },
+  { key: "pos.refund", label: "Process refunds", group: "Sales" },
+  { key: "pos.void", label: "Void sales from the POS", group: "Sales" },
   { key: "pos.credit", label: "Accept credit / partial payments", group: "Sales" },
   // Inventory
   { key: "inventory.view", label: "View inventory", group: "Inventory" },
@@ -266,11 +308,21 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "inventory.delete", label: "Delete items", group: "Inventory" },
   { key: "inventory.adjust", label: "Adjust stock levels", group: "Inventory" },
   { key: "inventory.import", label: "Import catalog data", group: "Inventory" },
+  { key: "inventory.units", label: "Open the Units manager", group: "Inventory" },
+  { key: "inventory.clone", label: "Duplicate items", group: "Inventory" },
+  { key: "inventory.bom", label: "Edit bills of materials", group: "Inventory" },
   // Purchase Orders
   { key: "po.view", label: "View purchase orders", group: "Purchase Orders" },
   { key: "po.manage", label: "Create & edit POs", group: "Purchase Orders" },
   { key: "po.receive", label: "Receive stock", group: "Purchase Orders" },
   { key: "po.delete", label: "Delete POs", group: "Purchase Orders" },
+  { key: "po.history", label: "View purchase history", group: "Purchase Orders" },
+  { key: "po.settle", label: "Settle a PO (pay on receipt)", group: "Purchase Orders" },
+  // Stock taking & stock sharing
+  { key: "stocktake.count", label: "Count stock (stock take)", group: "Stock Taking" },
+  { key: "stocktake.apply", label: "Apply a stock take", group: "Stock Taking" },
+  { key: "stocksharing.view", label: "View stock sharing", group: "Stock Taking" },
+  { key: "stocksharing.manage", label: "Transfer stock between items", group: "Stock Taking" },
   // Suppliers
   { key: "suppliers.view", label: "View suppliers", group: "Suppliers" },
   { key: "suppliers.manage", label: "Add & edit suppliers", group: "Suppliers" },
@@ -298,12 +350,16 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "finance.cashbook.view", label: "View cashbook", group: "Finance" },
   { key: "finance.bank.view", label: "View bank statement", group: "Finance" },
   { key: "finance.bank.manage", label: "Record & edit bank entries", group: "Finance" },
-  { key: "finance.bank.delete", label: "Delete bank entries", group: "Finance" },
+  { key: "finance.bank.delete", label: "Delete bank entries (superseded by reconciliation)", group: "Finance" },
+  { key: "finance.bank.reconcile", label: "Post banking reconciliations", group: "Finance" },
   { key: "finance.pnl.view", label: "View profit & loss", group: "Finance" },
   { key: "finance.vat.view", label: "View VAT return workbook", group: "Finance" },
   { key: "finance.orders.view", label: "View standing orders & loans", group: "Finance" },
   { key: "finance.orders.manage", label: "Create & edit standing orders & loans", group: "Finance" },
   { key: "finance.orders.delete", label: "Delete standing orders & loans", group: "Finance" },
+  { key: "finance.till", label: "Daily balancing (cash the till)", group: "Finance" },
+  { key: "finance.settle", label: "Settle supplier / client balances here", group: "Finance" },
+  { key: "finance.supplierPay", label: "Pay suppliers (cash/bank on receipt)", group: "Finance" },
   // Reports
   { key: "sales.view", label: "View sales reports", group: "Reports" },
   { key: "sales.void", label: "Void sales", group: "Reports" },
@@ -338,12 +394,22 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "settings.categories", label: "Manage POS categories", group: "Settings" },
   { key: "settings.export", label: "Export shop data", group: "Settings" },
   { key: "settings.wipe", label: "Wipe app data", group: "Settings" },
+  { key: "settings.branches", label: "Edit branches in Settings", group: "Settings" },
+  { key: "settings.backups", label: "Run, restore & delete cloud backups", group: "Settings" },
+  { key: "settings.import", label: "Import shop data", group: "Settings" },
+  // Client billing (fine-grained; `finance.view` remains the umbrella)
+  { key: "clients.view", label: "View clients & invoices", group: "Client Billing" },
+  { key: "clients.manage", label: "Maintain the client register", group: "Client Billing" },
+  { key: "clients.invoice", label: "Generate monthly invoices", group: "Client Billing" },
+  { key: "clients.payment", label: "Record client payments", group: "Client Billing" },
+  { key: "clients.rate", label: "Edit client rates", group: "Client Billing" },
 ];
 
 export const ALL_PERMISSION_KEYS: Permission[] = ALL_PERMISSIONS.map((p) => p.key);
 
 export const DEFAULT_STAFF_PERMISSIONS: Permission[] = [
   "pos.sell",
+  "pos.view",
   "pos.hold",
   "inventory.view",
   "customers.manage",
@@ -1307,6 +1373,61 @@ export type BankDeposit = {
   reference?: string | null;
   notes?: string | null;
   depositedAt: string;
+  createdBy?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+};
+
+/** Append-only correction to a banking entry (`banking_reconciliations`).
+ *  The original deposit and its snapshot are never edited; this row is the
+ *  audit-complete record of what changed, why, and the compensating
+ *  reversal/corrected deposit rows it posted. */
+export type BankingReconciliation = {
+  id: string;
+  businessId: string;
+  originalDepositId: string;
+  previousReconciliationId?: string | null;
+  reversalDepositId?: string | null;
+  correctedDepositId?: string | null;
+  postingDate: string;
+  correctedDepositedAt: string;
+  beforeAmount: number;
+  correctedAmount: number;
+  amountDelta: number;
+  beforeBankName?: string | null;
+  correctedBankName?: string | null;
+  beforeReference?: string | null;
+  correctedReference?: string | null;
+  beforeNotes?: string | null;
+  correctedNotes?: string | null;
+  beforeDepositedAt: string;
+  reason: string;
+  evidenceReference?: string | null;
+  operationId?: string | null;
+  createdBy?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+};
+
+/** One later same-day balancing run (`daily_balancing_revisions`). The
+ *  snapshot row itself is immutable; each additional banking on the same
+ *  business date appends a revision with the cumulative figures instead
+ *  of rewriting it. */
+export type DailyBalancingRevision = {
+  id: string;
+  businessId: string;
+  balanceDate: string;
+  openingBalance: number;
+  cashSales: number;
+  cashExpenses: number;
+  drawings: number;
+  netCashFlow: number;
+  depositAmount: number;
+  closingBalance: number;
+  physicalCashCount?: number | null;
+  variance?: number | null;
+  bankDepositId?: string | null;
+  notes?: string | null;
   createdBy?: string | null;
   createdByName?: string | null;
   createdAt: string;
