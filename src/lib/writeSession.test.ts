@@ -3,6 +3,7 @@ import {
   explainWriteError,
   isAnonPrivilegeError,
   isMissingActiveFlagError,
+  isMissingRelationError,
   SESSION_EXPIRED_MESSAGE,
 } from "./writeSession";
 
@@ -63,6 +64,41 @@ describe("isMissingActiveFlagError", () => {
     expect(isMissingActiveFlagError(anonPrivilege)).toBe(false);
     expect(isMissingActiveFlagError(new Error("boom"))).toBe(false);
     expect(isMissingActiveFlagError(null)).toBe(false);
+  });
+});
+
+describe("isMissingRelationError", () => {
+  it("recognizes a missing table in PostgREST and Postgres shapes", () => {
+    expect(
+      isMissingRelationError(
+        {
+          code: "PGRST205",
+          message: "Could not find the table 'public.channel_transfers' in the schema cache",
+        },
+        "channel_transfers",
+      ),
+    ).toBe(true);
+    expect(
+      isMissingRelationError(
+        { code: "42P01", message: 'relation "channel_transfers" does not exist' },
+        "channel_transfers",
+      ),
+    ).toBe(true);
+  });
+
+  it("stays false for other relations and ordinary failures", () => {
+    expect(
+      isMissingRelationError(
+        {
+          code: "PGRST205",
+          message: "Could not find the table 'public.items' in the schema cache",
+        },
+        "channel_transfers",
+      ),
+    ).toBe(false);
+    expect(isMissingRelationError(anonPrivilege, "channel_transfers")).toBe(false);
+    expect(isMissingRelationError(new Error("network down"), "channel_transfers")).toBe(false);
+    expect(isMissingRelationError(null, "channel_transfers")).toBe(false);
   });
 });
 

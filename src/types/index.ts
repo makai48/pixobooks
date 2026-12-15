@@ -250,6 +250,7 @@ export type Permission =
   | "finance.till"
   | "finance.settle"
   | "finance.supplierPay"
+  | "finance.transfer"
   // Admin
   | "employees.manage"
   | "employees.delete"
@@ -368,6 +369,7 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "finance.till", label: "Daily balancing (cash the till)", group: "Finance" },
   { key: "finance.settle", label: "Settle supplier / client balances here", group: "Finance" },
   { key: "finance.supplierPay", label: "Pay suppliers (cash/bank on receipt)", group: "Finance" },
+  { key: "finance.transfer", label: "Transfer funds between payment channels", group: "Finance" },
   // Reports
   { key: "sales.view", label: "View sales reports", group: "Reports" },
   { key: "sales.void", label: "Void sales", group: "Reports" },
@@ -684,6 +686,20 @@ export type PaymentChannel = {
 
 /** Balance is null when the signed-in user is not cleared to see balances. */
 export type PaymentChannelBalance = PaymentChannel & { balance: number | null };
+
+export type PaymentChannelTransfer = {
+  id: string;
+  businessId?: string | null;
+  fromChannelId: string;
+  toChannelId: string;
+  /** Gross amount leaving the source channel. */
+  amount: number;
+  /** Transaction charges kept by the provider, deducted from the credit. */
+  fee: number;
+  reference?: string | null;
+  actorName?: string | null;
+  createdAt: string;
+};
 
 export type SupplierLedgerEntryType =
   | "purchase"

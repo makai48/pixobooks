@@ -73,6 +73,13 @@ export type CashClientReceiptRow = {
   cancelled?: boolean | null;
 };
 
+export type CashChannelTransferRow = {
+  /** "out" leaves the till at the gross amount; "in" arrives net of charges. */
+  kind: "in" | "out";
+  amount?: number | null;
+  created_at?: string | null;
+};
+
 export type CashDepositRow = {
   amount?: number | null;
   deposited_at?: string | null;
@@ -87,6 +94,8 @@ export type CashLedgerInput = {
   supplierPayments?: CashSupplierPaymentRow[];
   /** Client-invoice receipts; only cash ones enter the till. */
   clientReceipts?: CashClientReceiptRow[];
+  /** Channel transfers touching the cash channel (till legs only). */
+  channelTransfers?: CashChannelTransferRow[];
   /** Expense category treated as admin's drawings (default "Drawings"). */
   drawingsCategory?: string;
 };
@@ -246,6 +255,16 @@ export function buildCashLedger(input: CashLedgerInput): CashLedger {
     const date = localISODate(p.created_at || "");
     if (!date) continue;
     day(date).cashExpenses += Math.abs(num(p.amount));
+  }
+
+  // Channel transfers touching cash: money leaving the cash channel
+  // leaves the till at the gross amount; money arriving from another
+  // channel arrives net of any transaction charges.
+  for (const t of input.channelTransfers ?? []) {
+    const date = localISODate(t.created_at || "");
+    if (!date) continue;
+    if (t.kind === "out") day(date).cashExpenses += Math.abs(num(t.amount));
+    else day(date).cashSales += num(t.amount);
   }
 
   for (const d of deposits) {

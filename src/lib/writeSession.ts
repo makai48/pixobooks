@@ -83,6 +83,26 @@ export function isMissingActiveFlagError(error: unknown): boolean {
   return /could not find|does not exist|schema cache/i.test(text);
 }
 
+/**
+ * A table/column that does not exist in the deployed schema yet
+ * (migration not applied, or PostgREST cache predates it): PGRST205 for
+ * a missing table, 42P01 from Postgres, 42703/PGRST204 for a column.
+ * Used to degrade an OPTIONAL read source to its exact pre-migration
+ * emptiness (e.g. channel_transfers before 20261215000011) instead of
+ * letting one missing table fail the whole screen. Never use it to
+ * swallow errors on a table the feature requires.
+ */
+export function isMissingRelationError(error: unknown, relation: string): boolean {
+  const e = error as ErrorLike | null;
+  if (!e) return false;
+  const text = errorText(error);
+  if (!text.includes(relation)) return false;
+  if (e.code === "PGRST205" || e.code === "42P01" || e.code === "42703" || e.code === "PGRST204") {
+    return true;
+  }
+  return /could not find|does not exist|schema cache/i.test(text);
+}
+
 export function explainWriteError(
   error: unknown,
   opts: { resource: string; action?: string; sessionMessage?: string },

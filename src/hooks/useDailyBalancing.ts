@@ -5,6 +5,7 @@ import { mapDailyBalancing, mapDailyBalancingRevision } from "@/lib/mappers";
 import type { DailyBalancing, DailyBalancingRevision } from "@/types";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { withBusiness } from "@/lib/tenant";
+import { isMissingRelationError } from "@/lib/writeSession";
 import {
   buildCashLedger,
   EMPTY_DAY_FLOW,
@@ -15,6 +16,7 @@ import {
   type CashSaleRow,
   type CashSupplierPaymentRow,
   type CashClientReceiptRow,
+  type CashChannelTransferRow,
 } from "@/lib/cashLedger";
 
 /** Look up a single day's balancing record (audit snapshot + display). */
@@ -187,6 +189,7 @@ async function fetchCashRows(
   deposits: CashDepositRow[];
   supplierPayments: CashSupplierPaymentRow[];
   clientReceipts: CashClientReceiptRow[];
+  channelTransfers: CashChannelTransferRow[];
 }> {
   // Include two extra UTC days so local-midnight boundaries are never
   // clipped. `buildCashLedger` ignores anything beyond `throughDate`.
@@ -194,7 +197,7 @@ async function fetchCashRows(
   upper.setUTCDate(upper.getUTCDate() + 2);
   const upperIso = upper.toISOString();
 
-  const [payments, sales, expenses, deposits, supplierPayments, clientReceipts] = await Promise.all([
+  const [payments, sales, expenses, deposits, supplierPayments, clientReceipts, transfers, channelKinds] = await Promise.all([
     fetchPages<CashPaymentRow>((from, to) => {
       let q = supabase
         .from("sale_payments")
@@ -267,9 +270,59 @@ async function fetchCashRows(
       if (businessId) q = q.eq("business_id", businessId);
       return q.range(from, to);
     }),
+    // channel_transfers ships in 20261215000011: before it is applied the
+    // table does not exist and there can be no transfers, so a missing
+    // relation degrades to [] instead of failing the whole till ledger
+    // (which left the balancing sheet on permanent loading/zeroes).
+    (async () => {
+      try {
+        return await fetchPages<{ from_channel_id: string; to_channel_id: string; amount: number; fee: number; created_at: string }>(
+          (from, to) => {
+            let q = supabase
+              .from("channel_transfers")
+              .select("id, from_channel_id, to_channel_id, amount, fee, created_at")
+              .lt("created_at", upperIso)
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true });
+            if (businessId) q = q.eq("business_id", businessId);
+            return q.range(from, to);
+          },
+        );
+      } catch (err) {
+        if (isMissingRelationError(err, "channel_transfers")) return [];
+        throw err;
+      }
+    })(),
+    (async () => {
+      let q = supabase
+        .from("payment_channels")
+        .select("id, kind")
+        .order("id", { ascending: true });
+      if (businessId) q = q.eq("business_id", businessId);
+      const { data, error } = await q;
+      if (error) throw error;
+      return (data || []) as { id: string; kind: string }[];
+    })(),
   ]);
 
-  return { payments, sales, expenses, deposits, supplierPayments, clientReceipts };
+  // Reduce transfers to their cash legs: out at the gross amount, in net
+  // of charges. Transfers between non-cash channels never touch the till.
+  const kindById = new Map(channelKinds.map((c) => [c.id, c.kind]));
+  const channelTransfers: CashChannelTransferRow[] = [];
+  for (const t of transfers) {
+    if (kindById.get(t.from_channel_id) === "cash") {
+      channelTransfers.push({ kind: "out", amount: t.amount, created_at: t.created_at });
+    }
+    if (kindById.get(t.to_channel_id) === "cash") {
+      channelTransfers.push({
+        kind: "in",
+        amount: Number(t.amount) - Number(t.fee || 0),
+        created_at: t.created_at,
+      });
+    }
+  }
+
+  return { payments, sales, expenses, deposits, supplierPayments, clientReceipts, channelTransfers };
 }
 
 export type LiveOpeningBalance = {

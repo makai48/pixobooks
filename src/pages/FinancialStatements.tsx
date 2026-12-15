@@ -12,6 +12,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ArrowRightLeft,
+  ArrowLeftRight,
   Scale,
   Smartphone,
   Pencil,
@@ -54,14 +55,17 @@ import {
   useClientReceivablesTotals,
 } from "@/hooks/useClients";
 import {
+  useChannelTransfersInRange,
   usePaymentChannelBalances,
   usePaymentChannels,
   useSupplierLedgerEntries,
   useUpdateChannelNumbers,
 } from "@/hooks/useSupplierPayments";
+import ChannelTransferModal from "@/components/features/finance/ChannelTransferModal";
 import {
   isMerchantMomoChannel,
   mobileMoneyLabel,
+  paymentChannelLabel,
   sortMobileMoneyChannels,
 } from "@/lib/paymentChannels";
 import { cn, formatCurrency, formatDate, formatDateTime, formatMoney, todayISO, localISODate, toErrorMessage } from "@/lib/utils";
@@ -151,6 +155,7 @@ export default function FinancialStatements() {
 
   const [tab, setTab] = useState<Tab>(() => allowedTabs[0]?.k ?? "cashbook");
   const [balancingOpen, setBalancingOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
   const [editOrder, setEditOrder] = useState<StandingOrder | null>(null);
   const [reconcileDeposit, setReconcileDeposit] = useState<BankDeposit | null>(null);
@@ -182,6 +187,22 @@ export default function FinancialStatements() {
     from,
     to,
   });
+  const { data: channelTransfers = [] } = useChannelTransfersInRange(
+    from,
+    to,
+    canCashbook || canBank || canMomo,
+  );
+  const channelById = useMemo(
+    () => new Map(paymentChannels.map((c) => [c.id, c] as const)),
+    [paymentChannels],
+  );
+  const channelLabelById = useMemo(
+    () =>
+      new Map(
+        paymentChannels.map((c) => [c.id, paymentChannelLabel(c)] as const),
+      ),
+    [paymentChannels],
+  );
   const { data: periodSalePayments = [] } = useSalePaymentsForPeriod(
     from,
     to,
@@ -245,8 +266,18 @@ export default function FinancialStatements() {
       if (cp.paymentDate < from || cp.paymentDate > to) continue;
       rows.push({ date: cp.paymentDate, ref: cp.number || cp.id.slice(0, 6).toUpperCase(), description: "Client payment · Cash", debit: cp.amount, credit: 0 });
     }
+    for (const t of channelTransfers) {
+      const day = localISODate(t.createdAt);
+      if (day < from || day > to) continue;
+      if (channelById.get(t.fromChannelId)?.kind === "cash") {
+        rows.push({ date: day, ref: t.reference || t.id.slice(0, 6).toUpperCase(), description: `Transfer to ${channelLabelById.get(t.toChannelId) || "channel"}${t.fee > 0 ? ` · charges ${formatCurrency(t.fee, currency)}` : ""}`, debit: 0, credit: t.amount });
+      }
+      if (channelById.get(t.toChannelId)?.kind === "cash") {
+        rows.push({ date: day, ref: t.reference || t.id.slice(0, 6).toUpperCase(), description: `Transfer from ${channelLabelById.get(t.fromChannelId) || "channel"}`, debit: t.amount - t.fee, credit: 0 });
+      }
+    }
     return rows.sort((a, b) => a.date.localeCompare(b.date));
-  }, [salesInMonth, expInMonth, deposits, supplierLedger, clientInvoicePayments, from, to]);
+  }, [salesInMonth, expInMonth, deposits, supplierLedger, clientInvoicePayments, channelTransfers, channelById, channelLabelById, currency, from, to]);
 
   const cashTotals = cashRows.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 });
   const cashBalance = cashTotals.debit - cashTotals.credit;
@@ -281,8 +312,18 @@ export default function FinancialStatements() {
       if (cp.paymentDate < from || cp.paymentDate > to) continue;
       rows.push({ date: cp.paymentDate, ref: cp.number || cp.id.slice(0, 6).toUpperCase(), description: `Client payment · ${method === "card" ? "Card" : "Transfer"}`, debit: cp.amount, credit: 0 });
     }
+    for (const t of channelTransfers) {
+      const day = localISODate(t.createdAt);
+      if (day < from || day > to) continue;
+      if (channelById.get(t.fromChannelId)?.kind === "bank") {
+        rows.push({ date: day, ref: t.reference || t.id.slice(0, 6).toUpperCase(), description: `Transfer to ${channelLabelById.get(t.toChannelId) || "channel"}${t.fee > 0 ? ` · charges ${formatCurrency(t.fee, currency)}` : ""}`, debit: 0, credit: t.amount });
+      }
+      if (channelById.get(t.toChannelId)?.kind === "bank") {
+        rows.push({ date: day, ref: t.reference || t.id.slice(0, 6).toUpperCase(), description: `Transfer from ${channelLabelById.get(t.fromChannelId) || "channel"}`, debit: t.amount - t.fee, credit: 0 });
+      }
+    }
     return rows.sort((a, b) => a.date.localeCompare(b.date));
-  }, [salesInMonth, expInMonth, deposits, supplierLedger, clientInvoicePayments, from, to]);
+  }, [salesInMonth, expInMonth, deposits, supplierLedger, clientInvoicePayments, channelTransfers, channelById, channelLabelById, currency, from, to]);
 
   const bankTotals = bankRows.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 });
   const bankBalance = bankTotals.debit - bankTotals.credit;
@@ -342,8 +383,20 @@ export default function FinancialStatements() {
       if (day < from || day > to) continue;
       rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), description: `Supplier payment · ${mobileMoneyLabel({ code: entry.paymentChannel })}`, debit: 0, credit: Math.abs(entry.amount) });
     }
+    for (const t of channelTransfers) {
+      const day = localISODate(t.createdAt);
+      if (day < from || day > to) continue;
+      const fromCh = channelById.get(t.fromChannelId);
+      const toCh = channelById.get(t.toChannelId);
+      if (fromCh?.kind === "mobile_money") {
+        rows.push({ date: day, ref: t.reference || t.id.slice(0, 6).toUpperCase(), description: `Transfer to ${channelLabelById.get(t.toChannelId) || "channel"}${t.fee > 0 ? ` · charges ${formatCurrency(t.fee, currency)}` : ""}`, debit: 0, credit: t.amount });
+      }
+      if (toCh?.kind === "mobile_money") {
+        rows.push({ date: day, ref: t.reference || t.id.slice(0, 6).toUpperCase(), description: `Transfer from ${channelLabelById.get(t.fromChannelId) || "channel"}`, debit: t.amount - t.fee, credit: 0 });
+      }
+    }
     return rows.sort((a, b) => a.date.localeCompare(b.date));
-  }, [sales, salesInMonth, periodSalePayments, clientInvoicePayments, expInMonth, supplierLedger, paymentChannels, from, to]);
+  }, [sales, salesInMonth, periodSalePayments, clientInvoicePayments, expInMonth, supplierLedger, paymentChannels, channelTransfers, channelById, channelLabelById, currency, from, to]);
 
   const momoTotals = momoRows.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 });
   const momoBalance = momoTotals.debit - momoTotals.credit;
@@ -355,6 +408,11 @@ export default function FinancialStatements() {
     [paymentChannels],
   );
   const canSeeChannelBalances = can("finance.channels.view") || can("settings.manage");
+  const canTransfer =
+    can("finance.transfer") ||
+    can("finance.till") ||
+    can("finance.manage") ||
+    can("settings.manage");
   const canManageChannelNumbers = can("settings.manage");
 
   const revenue = salesInMonth.reduce((s, x) => s + x.total, 0);
@@ -419,8 +477,15 @@ export default function FinancialStatements() {
             </>
           )}
         </div>
-        {(canRecordBanking || canManageOrders) && (
+        {(canRecordBanking || canManageOrders || canTransfer) && (
           <div className="flex gap-1 md:gap-2 flex-wrap">
+            {canTransfer && (
+              <button onClick={() => setTransferOpen(true)} className="btn btn-outline btn-sm">
+                <ArrowLeftRight className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                <span className="hidden sm:inline">Transfer funds</span>
+                <span className="sm:hidden">Transfer</span>
+              </button>
+            )}
             {canRecordBanking && (
               <button onClick={() => setBalancingOpen(true)} className="btn btn-accent btn-sm">
                 <Scale className="w-3.5 h-3.5 md:w-4 md:h-4" />
@@ -548,6 +613,10 @@ export default function FinancialStatements() {
         </div>
       )}
 
+      {transferOpen && (
+        <ChannelTransferModal onClose={() => setTransferOpen(false)} />
+      )}
+
       {reconcileDeposit && (
         <ReconciliationModal
           deposit={reconcileDeposit}
@@ -672,15 +741,17 @@ function MobileChannelCard({ channel, balance, currency, canSeeBalances, canMana
     }
   };
 
+  const primaryMissing = editing ? !primary : !primarySaved;
+  const registeredMissing = editing ? !registeredName : !channel.registeredName;
+
   return (
-    <div className="rounded-xl border border-line bg-paper/40 p-3 md:p-4">
-      <div className="flex items-center gap-2.5">
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-cyan-reg/12 text-cyan-reg">
-          <Smartphone className="h-5 w-5" />
+    <div className="paper-card p-3 md:p-4">
+      <div className="flex items-center gap-2 md:gap-2.5">
+        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-cyan-reg/12 text-cyan-reg md:h-9 md:w-9">
+          <Smartphone className="h-4 w-4 md:h-5 md:w-5" />
         </div>
         <div className="min-w-0">
-          <div className="truncate text-sm font-bold">{label}</div>
-          <div className="font-mono text-[10px] uppercase tracking-wide text-ink-mute">{channel.code}</div>
+          <div className="truncate text-[13px] font-bold leading-tight md:text-sm" title={label}>{label}</div>
         </div>
         {canManageNumbers && !editing && (
           <button
@@ -694,14 +765,14 @@ function MobileChannelCard({ channel, balance, currency, canSeeBalances, canMana
           </button>
         )}
       </div>
-      <div className="mt-3 space-y-1 text-xs text-ink-soft">
-        <div className="flex justify-between gap-2">
-          <span className="shrink-0 text-ink-mute">{merchant ? "Merchant Code" : "Mobile Number"}</span>
-          <span className="num min-w-0 truncate text-right font-semibold" title={editing ? primary || undefined : primarySaved || undefined}>{editing ? (primary || "—") : (primarySaved || "Not recorded")}</span>
+      <div className="mt-2.5 space-y-1 text-xs text-ink-soft">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="shrink-0 text-[11px] text-ink-mute">{merchant ? "Merchant Code" : "Mobile Number"}</span>
+          <span className={`num min-w-0 truncate text-right ${primaryMissing ? "font-normal text-ink-mute" : "font-semibold"}`} title={editing ? primary || undefined : primarySaved || undefined}>{editing ? (primary || "—") : (primarySaved || "Not recorded")}</span>
         </div>
-        <div className="flex justify-between gap-2">
-          <span className="shrink-0 text-ink-mute">Registered Names</span>
-          <span className="num min-w-0 truncate text-right font-semibold" title={editing ? registeredName || undefined : channel.registeredName || undefined}>{editing ? (registeredName || "—") : (channel.registeredName || "Not recorded")}</span>
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="shrink-0 text-[11px] text-ink-mute">Registered Names</span>
+          <span className={`min-w-0 truncate text-right ${registeredMissing ? "font-normal text-ink-mute" : "font-semibold"}`} title={editing ? registeredName || undefined : channel.registeredName || undefined}>{editing ? (registeredName || "—") : (channel.registeredName || "Not recorded")}</span>
         </div>
         {canSeeBalances && channel.openingBalance > 0 && (
           <div className="flex justify-between gap-2">
@@ -710,18 +781,18 @@ function MobileChannelCard({ channel, balance, currency, canSeeBalances, canMana
           </div>
         )}
       </div>
-      <div className="mt-3 border-t border-line/70 pt-2">
-        <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-mute">Available balance</div>
+      <div className="mt-2.5 flex flex-col items-start gap-1 border-t border-line/70 pt-2.5 sm:flex-row sm:items-center sm:justify-between md:flex-col md:items-start lg:flex-row lg:items-center lg:justify-between">
+        <div className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-mute">Available balance</div>
         {canSeeBalances && balance != null ? (
-          <div className="num mt-0.5 text-lg font-bold">{formatCurrency(balance, currency)}</div>
+          <div className={`num min-w-0 truncate text-lg font-bold leading-none lg:text-xl ${balance < 0 ? "text-danger" : ""}`} title={formatCurrency(balance, currency)}>{formatCurrency(balance, currency)}</div>
         ) : canSeeBalances ? (
-          <div className="mt-0.5 text-sm text-ink-mute">—</div>
+          <div className="text-sm leading-none text-ink-mute">—</div>
         ) : (
-          <div className="mt-0.5 text-xs text-ink-mute">Hidden — you are not cleared to view balances</div>
+          <div className="text-[11px] leading-tight text-ink-mute sm:text-right md:text-left lg:text-right">Hidden — not cleared to view balances</div>
         )}
       </div>
       {canManageNumbers && editing && (
-        <div className="mt-3 grid gap-2 border-t border-line/70 pt-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+        <div className="mt-3 grid gap-2 border-t border-line/70 pt-3">
           <label className="label">
             {merchant ? "Merchant Code" : "Mobile Number"}
             <input autoFocus className="input mt-1" inputMode="tel" value={primary} onChange={(e) => setPrimary(e.target.value)} placeholder={merchant ? "Merchant code" : "+256 7XX XXX XXX"} aria-label={`${label} ${merchant ? "merchant code" : "mobile number"}`} />
@@ -730,12 +801,14 @@ function MobileChannelCard({ channel, balance, currency, canSeeBalances, canMana
             Registered Names
             <input className="input mt-1" value={registeredName} onChange={(e) => setRegisteredName(e.target.value)} placeholder="Registered name(s)" aria-label={`${label} registered names`} />
           </label>
-          <button type="button" className="btn btn-outline btn-sm h-10" disabled={update.isPending} onClick={cancelEdit}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary btn-sm h-10" disabled={!dirty || update.isPending} onClick={() => void save()}>
-            {update.isPending ? "Saving…" : "Save"}
-          </button>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-outline btn-sm h-11 flex-1 sm:h-10 sm:flex-none" disabled={update.isPending} onClick={cancelEdit}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary btn-sm h-11 flex-1 sm:h-10 sm:flex-none" disabled={!dirty || update.isPending} onClick={() => void save()}>
+              {update.isPending ? "Saving…" : "Save"}
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -753,15 +826,31 @@ function MobileMoneyView({ channels, balances, rows, totals, balance, currency, 
   canManageNumbers: boolean;
 }) {
   const balanceById = new Map(balances.map((channel) => [channel.id, channel.balance]));
+  const totalBalance =
+    canSeeBalances &&
+    channels.length > 0 &&
+    channels.every((channel) => balanceById.get(channel.id) != null)
+      ? channels.reduce((sum, channel) => sum + (balanceById.get(channel.id) ?? 0), 0)
+      : null;
   return (
     <div className="space-y-3 md:space-y-4">
+      {totalBalance != null && (
+        <div className="paper-card flex items-center justify-between gap-3 px-3 py-2.5 md:px-4">
+          <span className="min-w-0 truncate text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-mute">
+            Total available · Mobile Money
+          </span>
+          <span className={`num shrink-0 text-base font-bold leading-none md:text-lg ${totalBalance < 0 ? "text-danger" : ""}`}>
+            {formatCurrency(totalBalance, currency)}
+          </span>
+        </div>
+      )}
       {channels.length === 0 ? (
         <div className="rounded-xl border border-warning/30 bg-warning/5 p-3 text-xs text-ink-soft">
           No mobile-money channels exist for this business yet. They are created automatically
           when a purchase order is received, or seeded by the mobile-money migration.
         </div>
       ) : (
-        <div className="grid gap-2 md:gap-3 lg:grid-cols-3">
+        <div className="grid gap-2 md:grid-cols-3 md:gap-3">
           {channels.map((channel) => (
             <MobileChannelCard
               key={channel.id}
@@ -1211,7 +1300,13 @@ function DailyBalancingModal({ onClose, currency, actor }: {
   const persistBalancing = useUpsertDailyBalancing();
   const { data: existingSnapshot } = useDailyBalancing(today);
   const recordRevision = useRecordDailyBalancingRevision();
-  const { data: liveLedger, isLoading: bfLoading } = useLiveOpeningBalance(today);
+  const {
+    data: liveLedger,
+    isLoading: bfLoading,
+    isError: bfError,
+    error: bfErrorDetail,
+    refetch: refetchBf,
+  } = useLiveOpeningBalance(today);
   const { data: mruBank } = useMostRecentBankAccount();
   const { data: todayDeposits = [] } = useBankDeposits(today, today);
 
@@ -1459,6 +1554,23 @@ function DailyBalancingModal({ onClose, currency, actor }: {
             </div>
           )}
 
+          {bfError && !liveLedger && (
+            <div className="paper-card !p-3 border-danger/40 bg-danger/5 flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1 text-xs text-danger">
+                Live cash ledger could not be loaded:{" "}
+                {toErrorMessage(bfErrorDetail, "unknown error")}. The figures
+                below are not reliable until it loads.
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm h-9 shrink-0"
+                onClick={() => void refetchBf()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Cash Flow Summary — ALL rows read-only, auto-derived */}
           <div className="paper-card td-card !p-2 md:!p-3">
             <div className="td-flow-kicker mb-1.5 md:mb-2.5 flex items-center gap-1.5 md:gap-2">
@@ -1466,9 +1578,9 @@ function DailyBalancingModal({ onClose, currency, actor }: {
             </div>
             <div className="space-y-0.5 md:space-y-1">
               <ReadOnlyFlowRow
-                label={`Balance b/f${!bfReady ? " (loading…)" : " (frozen for this session)"}`}
+                label={`Balance b/f${bfError && !liveLedger ? " (unavailable)" : !bfReady ? " (loading…)" : " (frozen for this session)"}`}
                 value={openingBalance}
-                loading={!bfReady}
+                loading={!bfReady && !bfError}
                 currency={currency}
               />
               <ReadOnlyFlowRow

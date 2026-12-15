@@ -297,7 +297,13 @@ Scan every changed surface for these before calling it done. They are defects, n
   two show **Mobile Number + Registered Names**; identifiers are read-only
   until the card’s pencil **Edit** button (settings.manage only) opens the
   two text bars with Save/Cancel — saving or cancelling collapses them away
-  again, and a failed save stays open with the typed values. The live
+  again, and a failed save stays open with the typed values. Cards are
+  compact `paper-card`s: one column on phones, three-across from tablet
+  (`md:`) up with a reduced header (smaller glyph tile, no raw channel
+  code), a balance band (micro-label + tabular amount, danger when
+  negative, stacked label-over-amount in the narrow tablet band) under
+  the identifier rows, and — when every balance is visible — a slim
+  “Total available · Mobile Money” strip above the grid. The live
   balance shows only when cleared with `finance.channels.view`. The ledger below reuses the Cashbook table and
   is payments-based: POS tenders, later collections and void refunds land on
   the day money moved, alongside mobile expenses, MoMo supplier payments and

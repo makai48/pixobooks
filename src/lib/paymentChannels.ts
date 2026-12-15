@@ -48,6 +48,82 @@ export function sortMobileMoneyChannels<
  * the empty value: an unattributed tender pools into it by derivation,
  * exactly like the legacy generic MoMo pool it replaces.
  */
+/** Canonical provider label for a channel of any kind. */
+export function paymentChannelLabel(channel: {
+  kind?: string | null;
+  code?: string | null;
+  name?: string | null;
+}): string {
+  return channel.kind === "mobile_money"
+    ? mobileMoneyLabel(channel)
+    : channel.name || "Channel";
+}
+
+/** Cash → Bank → mobile providers (canonical order) → everything else. */
+export function sortPaymentChannels<
+  T extends { kind: string; code: string; name?: string | null },
+>(channels: T[]): T[] {
+  const kindRank = (kind: string) =>
+    kind === "cash" ? 0 : kind === "bank" ? 1 : kind === "mobile_money" ? 2 : 3;
+  return channels
+    .slice()
+    .sort(
+      (a, b) =>
+        kindRank(a.kind) - kindRank(b.kind) ||
+        (a.kind === "mobile_money" && b.kind === "mobile_money"
+          ? mobileMoneyOrder(a.code) - mobileMoneyOrder(b.code)
+          : 0) ||
+        String(a.name || "").localeCompare(String(b.name || "")),
+    );
+}
+
+export type ChannelTransferValidation =
+  | { ok: true; received: number }
+  | { ok: false; error: string };
+
+/**
+ * Client-side mirror of the server rules in transfer_channel_funds.
+ * The fee is deducted from the amount credited to the destination, so
+ * the destination always receives amount - fee (> 0 by construction).
+ * `fromBalance` is only consulted when known (cleared users); the server
+ * locks the channel and judges the real balance regardless.
+ */
+export function validateChannelTransfer(input: {
+  fromId?: string | null;
+  toId?: string | null;
+  amount: number;
+  fee?: number;
+  fromBalance?: number | null;
+}): ChannelTransferValidation {
+  const amount = Number(input.amount) || 0;
+  const fee = Number(input.fee) || 0;
+  if (!input.fromId || !input.toId) {
+    return { ok: false, error: "Choose both the source and destination channel." };
+  }
+  if (input.fromId === input.toId) {
+    return { ok: false, error: "Source and destination channels must differ." };
+  }
+  if (!(amount > 0)) {
+    return { ok: false, error: "Transfer amount must be greater than zero." };
+  }
+  if (fee < 0) {
+    return { ok: false, error: "Transaction charges cannot be negative." };
+  }
+  if (fee >= amount) {
+    return { ok: false, error: "Transaction charges must be less than the transfer amount." };
+  }
+  if (
+    input.fromBalance != null &&
+    input.fromBalance + 0.005 < amount
+  ) {
+    return {
+      ok: false,
+      error: `Insufficient funds: ${amount.toFixed(2)} requested exceeds the available balance.`,
+    };
+  }
+  return { ok: true, received: amount - fee };
+}
+
 export function mobileMoneySelectOptions(
   channels: Pick<PaymentChannel, "id" | "code" | "name" | "kind" | "active">[],
 ): { value: string; label: string }[] {

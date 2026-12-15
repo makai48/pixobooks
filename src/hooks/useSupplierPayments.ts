@@ -3,10 +3,12 @@ import { useActiveBusiness } from "@/hooks/useBusinesses";
 import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { currentBusinessId } from "@/lib/tenant";
+import { isAnonPrivilegeError, requireWriteSession } from "@/lib/writeSession";
 import type {
   PaymentChannel,
   PaymentChannelBalance,
   PaymentChannelKind,
+  PaymentChannelTransfer,
   SupplierBalance,
   SupplierLedgerEntry,
 } from "@/types";
@@ -130,16 +132,145 @@ export function useUpdateChannelNumbers() {
       if (merchantCode !== undefined) update.merchant_code = merchantCode.trim() || null;
       if (registeredName !== undefined) update.registered_name = registeredName.trim() || null;
       if (!Object.keys(update).length) return;
-      const { error } = await supabase
+      // Shared write-session guard (see writeSession.ts): with an expired
+      // stored session PostgREST runs as anon and the raw 42501 hint
+      // ("GRANT ... TO anon") reaches the user. Refresh first, and never
+      // grant anon - RLS has no anon policy, so that hint is a sign-in
+      // problem, not a privileges problem.
+      const sessionMessage =
+        "Your session has expired. Sign in again, then save the channel details.";
+      await requireWriteSession(sessionMessage);
+      const { data, error } = await supabase
         .from("payment_channels")
         .update(update)
         .eq("id", id)
-        .eq("business_id", businessId);
-      if (error) throw error;
+        .eq("business_id", businessId)
+        .select("id");
+      if (error) {
+        if (isAnonPrivilegeError(error)) throw new Error(sessionMessage);
+        throw error;
+      }
+      // RLS can deny the row silently (0 rows updated, no error): never
+      // report a save that did not happen.
+      if (!data || data.length === 0) {
+        throw new Error(
+          "Channel details could not be saved: your account is not allowed to edit this channel. Ask an administrator with settings.manage access.",
+        );
+      }
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["payment_channels"] });
     },
+  });
+}
+
+export type TransferChannelFundsInput = {
+  businessId: string;
+  fromChannelId: string;
+  toChannelId: string;
+  amount: number;
+  fee?: number;
+  reference?: string | null;
+  /** Stable per attempt: the server deduplicates on it, so retries of the
+   *  same submit can never post the transfer twice. */
+  operationId: string;
+};
+
+const TRANSFER_SESSION_MESSAGE =
+  "Your session has expired. Sign in again, then transfer the funds.";
+
+export function useTransferChannelFunds() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: TransferChannelFundsInput) => {
+      await requireWriteSession(TRANSFER_SESSION_MESSAGE);
+      const { data, error } = await supabase.rpc("transfer_channel_funds", {
+        p_transfer: {
+          business_id: input.businessId,
+          from_channel_id: input.fromChannelId,
+          to_channel_id: input.toChannelId,
+          amount: input.amount,
+          fee: input.fee || 0,
+          reference: input.reference || null,
+          operation_id: input.operationId,
+        },
+      });
+      if (error) {
+        if (isAnonPrivilegeError(error)) throw new Error(TRANSFER_SESSION_MESSAGE);
+        throw error;
+      }
+      return data as {
+        duplicate?: boolean;
+        transfer_id?: string;
+        received?: number;
+        from_balance?: number;
+        to_balance?: number;
+      } | null;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["payment_channel_balances"] });
+      void qc.invalidateQueries({ queryKey: ["payment_channels"] });
+      void qc.invalidateQueries({ queryKey: ["channel_transfers"] });
+      // A transfer touching the cash channel moves the till too.
+      void qc.invalidateQueries({ queryKey: ["live_opening_balance"] });
+      void qc.invalidateQueries({ queryKey: ["daily_balancing"] });
+    },
+  });
+}
+
+/**
+ * Channel transfers inside a business-local period window (wide UTC
+ * fetch, local-date filtered by the caller), paged completely so a
+ * statement period never truncates silently.
+ */
+export function useChannelTransfersInRange(
+  from?: string,
+  to?: string,
+  enabled = true,
+) {
+  const active = useActiveBusiness();
+  const businessId = active === "none" ? null : active;
+  return useQuery({
+    queryKey: ["channel_transfers", businessId, from, to],
+    enabled: enabled && !!businessId && !!from && !!to,
+    queryFn: async (): Promise<PaymentChannelTransfer[]> => {
+      if (!businessId || !from || !to) return [];
+      const start = new Date(`${from}T00:00:00.000Z`);
+      start.setUTCDate(start.getUTCDate() - 2);
+      const end = new Date(`${to}T00:00:00.000Z`);
+      end.setUTCDate(end.getUTCDate() + 3);
+      const rows: PaymentChannelTransfer[] = [];
+      for (let offset = 0; offset < 500_000; offset += 1000) {
+        const { data, error } = await supabase
+          .from("channel_transfers")
+          .select(
+            "id, business_id, from_channel_id, to_channel_id, amount, fee, reference, actor_name, created_at",
+          )
+          .eq("business_id", businessId)
+          .gte("created_at", start.toISOString())
+          .lt("created_at", end.toISOString())
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        for (const row of data || []) {
+          rows.push({
+            id: String(row.id),
+            businessId: row.business_id == null ? null : String(row.business_id),
+            fromChannelId: String(row.from_channel_id),
+            toChannelId: String(row.to_channel_id),
+            amount: Number(row.amount) || 0,
+            fee: Number(row.fee) || 0,
+            reference: row.reference == null ? null : String(row.reference),
+            actorName: row.actor_name == null ? null : String(row.actor_name),
+            createdAt: String(row.created_at || ""),
+          });
+        }
+        if (!data || data.length < 1000) break;
+      }
+      return rows;
+    },
+    refetchInterval: POLL.off,
   });
 }
 
