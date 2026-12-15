@@ -207,6 +207,9 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
           business_id: input.businessId ?? currentBusinessId() ?? undefined,
           amount: paid,
           payment_method: paymentMethod === "partial" ? "cash" : paymentMethod,
+          ...(input.paymentChannelId
+            ? { payment_channel_id: input.paymentChannelId }
+            : {}),
           received_by: cashierId,
           received_by_name: cashierName,
           notes: paymentMethod === "partial" ? "Initial cash portion" : null,

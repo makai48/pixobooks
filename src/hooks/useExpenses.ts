@@ -103,6 +103,7 @@ async function writeExpense(e: ExpenseInput) {
     amount: e.amount ?? 0,
     expense_date: e.expenseDate || new Date().toISOString().slice(0, 10),
     payment_method: e.paymentMethod || "cash",
+    ...(e.paymentChannelId ? { payment_channel_id: e.paymentChannelId } : {}),
     vendor: e.vendor || null,
     notes: e.notes || null,
     updated_at: new Date().toISOString(),

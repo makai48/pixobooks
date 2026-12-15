@@ -16,6 +16,7 @@ import {
   List as ListIcon,
   Image as ImageIcon,
   DollarSign,
+  Smartphone,
   Landmark,
   Wallet,
   FileText,
@@ -41,6 +42,8 @@ import { isUomDiscrete } from "@/lib/uom";
 import { useCustomers } from "@/hooks/useCustomers";
 import { useShopSettings, useUpdateShopSettings } from "@/hooks/useShopSettings";
 import { useEmployees } from "@/hooks/useEmployees";
+import { usePaymentChannels } from "@/hooks/useSupplierPayments";
+import { mobileMoneySelectOptions } from "@/lib/paymentChannels";
 import { evaluateTxnPolicyForCashier } from "@/hooks/useStaffAllowances";
 import { useCompleteSale, useSalePayments } from "@/hooks/useSales";
 import type { CheckoutInput } from "@/hooks/useSales";
@@ -105,6 +108,9 @@ export default function DashboardPosRedesign() {
   const { data: settings } = useShopSettings();
   const { data: heldTickets = [] } = useHeldTickets();
   const { data: employees = [] } = useEmployees();
+  const { data: paymentChannels = [] } = usePaymentChannels();
+  const mobileChannels = paymentChannels.filter((c) => c.kind === "mobile_money" && c.active);
+  const [momoChannelId, setMomoChannelId] = useState<string>("");
   const updateSettings = useUpdateShopSettings();
   const completeSale = useCompleteSale();
   const holdTicket = useHoldTicket();
@@ -112,7 +118,7 @@ export default function DashboardPosRedesign() {
   const seedSample = useSeedSampleData();
 
   const sellable = useMemo(
-    () => items.filter((i) => ITEM_TYPE_META[i.itemType]?.sellable && i.posVisible !== false),
+    () => items.filter((i) => ITEM_TYPE_META[i.itemType]?.sellable && i.posVisible !== false && i.active !== false),
     [items]
   );
 
@@ -379,6 +385,7 @@ export default function DashboardPosRedesign() {
       customerName: selectedCustomer?.name || "Walk-in Customer",
       orderDiscountPct: effectiveOrderPct,
       paymentMethod: method,
+      paymentChannelId: method === "mobile_money" ? momoChannelId || null : null,
       cashierId: actor.id || null,
       cashierName: actor.name,
       cashierEmail: profile?.email || user?.email,
@@ -1217,7 +1224,17 @@ export default function DashboardPosRedesign() {
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-1 pt-1">
+          {mobileChannels.length > 0 && (
+            <GlassSelect
+              value={momoChannelId}
+              onChange={setMomoChannelId}
+              ariaLabel="Mobile money channel"
+              options={mobileMoneySelectOptions(paymentChannels)}
+              className="input input-sm select-glass w-full"
+            />
+          )}
+
+          <div className="grid grid-cols-4 gap-1 pt-1">
             <button disabled={completeSale.isPending} className="pos-pay-btn" onClick={() => checkout("cash")}>
               <Banknote /> Cash
             </button>
@@ -1226,6 +1243,9 @@ export default function DashboardPosRedesign() {
             </button>
             <button disabled={completeSale.isPending} className="pos-pay-btn" onClick={() => checkout("transfer")}>
               <ArrowLeftRight /> Wire
+            </button>
+            <button disabled={completeSale.isPending} className="pos-pay-btn" onClick={() => checkout("mobile_money")}>
+              <Smartphone /> MoMo
             </button>
           </div>
 

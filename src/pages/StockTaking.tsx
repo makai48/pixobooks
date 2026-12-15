@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
 import {
   ClipboardList, Download, Plus, Printer, Upload,
-  X, ChevronLeft, ChevronRight, ChevronDown, Edit3, SlidersHorizontal, History,
+  X, ChevronLeft, ChevronRight, ChevronDown, Edit3, SlidersHorizontal, History, Search,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useItems } from "@/hooks/useItems";
@@ -33,6 +33,7 @@ import { stockDeltasForLines } from "@/lib/pos";
 import { reconcileItem } from "@/lib/stockReconcile";
 import { validateTransactionQty } from "@/lib/uom";
 import { tracksStock } from "@/lib/itemKind";
+import { itemMatchesQuery } from "@/lib/itemSearch";
 import type { Item, StockAdjustment, StockMovementSourceType } from "@/types";
 import { MONTH_NAMES } from "@/types";
 
@@ -99,6 +100,7 @@ export default function StockTaking() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [customFrom, setCustomFrom] = useState(todayISO());
   const [customTo, setCustomTo] = useState(todayISO());
+  const [itemQuery, setItemQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [typeFilter, setTypeFilter] = useState<string>("All");
   const [supplierFilter, setSupplierFilter] = useState<string>("All");
@@ -353,6 +355,7 @@ export default function StockTaking() {
 
   const filteredRows = useMemo(() => {
     return perItem.filter((r) => {
+      if (!itemMatchesQuery(r.item, itemQuery)) return false;
       if (categoryFilter !== "All" && r.item.category !== categoryFilter) return false;
       if (typeFilter !== "All" && r.item.itemType !== typeFilter) return false;
       if (
@@ -364,7 +367,7 @@ export default function StockTaking() {
       }
       return true;
     });
-  }, [perItem, categoryFilter, typeFilter, supplierFilter]);
+  }, [perItem, itemQuery, categoryFilter, typeFilter, supplierFilter]);
 
   const totals = useMemo(() => {
     const openingValue = filteredRows.reduce(
@@ -506,6 +509,18 @@ export default function StockTaking() {
           className={cn("w-3.5 h-3.5 transition", filtersOpen && "rotate-180")}
         />
       </button>
+      {/* Item search: always visible (unlike the period/filter cards), so a
+          specific stocked item can be found without opening the drawer. */}
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 md:w-4 md:h-4 absolute left-2 md:left-3 top-1/2 -translate-y-1/2 text-ink-mute pointer-events-none" />
+        <input
+          value={itemQuery}
+          onChange={(e) => setItemQuery(e.target.value)}
+          placeholder="Search stocked item by name, SKU or barcode"
+          aria-label="Search stocked items"
+          className="input input-sm pl-7 pr-3 md:pl-9 w-full"
+        />
+      </div>
       {/* Period control */}
       <div className={cn("paper-card p-2.5 md:p-4 flex flex-col md:flex-row md:items-center gap-1.5 md:gap-3", !filtersOpen && "max-md:hidden")}>
         <div className="flex items-center gap-1.5 text-ink-mute min-w-0">

@@ -42,6 +42,7 @@ import {
   formatQuantity,
 } from "@/lib/utils";
 import type { PurchaseOrder } from "@/types";
+import { itemMatchesQuery } from "@/lib/itemSearch";
 
 type SortKey = "date" | "quantity" | "price" | "total";
 type DetailMode =
@@ -106,6 +107,10 @@ export default function PurchaseHistory() {
     () => buildPurchaseHistoryRows(purchaseOrders, items, conversions, uoms),
     [purchaseOrders, items, conversions, uoms],
   );
+  const itemById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items],
+  );
   const suppliers = useMemo(
     () => [...new Set(rows.map((row) => row.supplier))].sort(),
     [rows],
@@ -124,7 +129,17 @@ export default function PurchaseHistory() {
         const day = row.purchaseDate.slice(0, 10);
         if (from && day < from) return false;
         if (to && day > to) return false;
-        if (q && !`${row.itemName} ${row.supplier} ${row.reference} ${row.category}`.toLowerCase().includes(q)) {
+        // One item search for the whole register: the row's snapshot name
+        // plus the item's current name, SKU, barcode and category, so a
+        // renamed item is still found by its old line name and vice versa.
+        if (
+          q &&
+          !itemMatchesQuery(
+            itemById.get(row.itemId),
+            q,
+            `${row.itemName} ${row.supplier} ${row.reference} ${row.category}`,
+          )
+        ) {
           return false;
         }
         if (itemFilter && row.itemId !== itemFilter) return false;
@@ -159,6 +174,7 @@ export default function PurchaseHistory() {
       });
   }, [
     rows,
+    itemById,
     query,
     itemFilter,
     supplierFilter,
@@ -373,7 +389,7 @@ export default function PurchaseHistory() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search item, supplier, reference or category"
+              placeholder="Search item name or SKU, supplier, reference or category"
               aria-label="Search purchase history"
               className="input input-sm min-h-11 pl-8 md:min-h-8"
             />
@@ -405,7 +421,12 @@ export default function PurchaseHistory() {
                 <option value="">All items</option>
                 {[...new Map(rows.map((row) => [row.itemId, row.itemName])).entries()]
                   .sort((a, b) => a[1].localeCompare(b[1]))
-                  .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  .map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                      {itemById.get(id)?.sku ? ` · ${itemById.get(id)?.sku}` : ""}
+                    </option>
+                  ))}
               </select>
             </label>
             <label className="grid gap-1 text-[10px] font-semibold uppercase tracking-wide text-ink-mute">

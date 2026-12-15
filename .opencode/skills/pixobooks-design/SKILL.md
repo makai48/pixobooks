@@ -284,7 +284,33 @@ Scan every changed surface for these before calling it done. They are defects, n
   invalid, but it must remain visible until the user fixes it. Show the constraint
   beside the settlement action (available balance, exact receipt total, or
   supplier credit) instead of clamping the field through `max`; silent clamping
-  makes a real accounting error impossible to diagnose.
+  makes a real accounting error impossible to diagnose. A supplier receipt also
+  requires at least one active payment channel with a positive amount; credit-only
+  receiving is not allowed. Channel balances themselves are sensitive: show
+  available-balance previews (and any split helper) only to users cleared with
+  `finance.channels.view`; everyone else allocates blind and the server judges.
+- **Mobile Money tab (Finance).** Sits immediately after Cashbook. Provider
+  cards run in canonical order — **MTN MOMO**, **MTN Mobile Money**,
+  **Airtel Money** (labels derived from channel code via
+  `src/lib/paymentChannels.ts`, never the stored name). MTN MOMO is the
+  merchant channel and shows **Merchant Code + Registered Names**; the other
+  two show **Mobile Number + Registered Names**; identifiers are read-only
+  until the card’s pencil **Edit** button (settings.manage only) opens the
+  two text bars with Save/Cancel — saving or cancelling collapses them away
+  again, and a failed save stays open with the typed values. The live
+  balance shows only when cleared with `finance.channels.view`. The ledger below reuses the Cashbook table and
+  is payments-based: POS tenders, later collections and void refunds land on
+  the day money moved, alongside mobile expenses, MoMo supplier payments and
+  client-invoice MoMo receipts. At checkout (both POS screens), in the Sales
+  Report collect modal, in expenses and in Client Billing record-payment, the
+  `mobile_money` method always travels with a provider dropdown in the same
+  canonical order (MTN MOMO first; selecting it leaves the tender
+  unattributed so it pools into the merchant channel).
+- **Settlement is derived, never chosen.** Do not put a payment/settlement-method
+  dropdown beside per-channel amounts. Full allocations mean paid in full, partial
+  allocations mean pay-now plus supplier credit, and zero allocations block receipt.
+  Offer one “split across channels” action instead of making the cashier do the
+  arithmetic when combined balances cover the receipt.
 
 Check widths where the component actually renders: the roster is 280px at
 ≥1024px and full-width below it.

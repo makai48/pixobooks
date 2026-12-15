@@ -36,7 +36,8 @@ export function suggestReorders(items: Item[]): ReorderGroup[] {
   const groups = new Map<string, ReorderGroup>();
 
   for (const item of items) {
-    if (!tracksStock(item) || item.canPurchase === false) continue;
+    // Never suggest buying more of a deactivated item.
+    if (!tracksStock(item) || item.canPurchase === false || item.active === false) continue;
     const threshold = item.lowStockThreshold ?? 10;
     if (threshold <= 0 || item.stock > threshold) continue;
 

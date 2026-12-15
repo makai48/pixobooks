@@ -32,7 +32,7 @@ export default function QuoteModal({
   const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
   const sellable = useMemo(
-    () => items.filter((i) => !i.isMaterial && i.canSell !== false),
+    () => items.filter((i) => !i.isMaterial && i.canSell !== false && i.active !== false),
     [items]
   );
   const [customerId, setCustomerId] = useState<string>("");
@@ -213,7 +213,16 @@ export default function QuoteModal({
                           value={l.itemId}
                           onChange={(v) => selectItem(idx, v)}
                           ariaLabel="Quote item"
-                          options={sellable.map((s) => ({ value: s.id, label: s.name }))}
+                          options={
+                            sellable.some((s) => s.id === l.itemId)
+                              ? sellable.map((s) => ({ value: s.id, label: s.name }))
+                              : // A line already carrying an item that has
+                                // since been deactivated keeps it selectable.
+                                [
+                                  { value: l.itemId, label: l.name },
+                                  ...sellable.map((s) => ({ value: s.id, label: s.name })),
+                                ]
+                          }
                           className="input select-glass input-sm flex-1 min-w-0"
                         />
                         <button
@@ -264,7 +273,16 @@ export default function QuoteModal({
                         value={l.itemId}
                         onChange={(v) => selectItem(idx, v)}
                         ariaLabel="Quote item"
-                        options={sellable.map((s) => ({ value: s.id, label: s.name }))}
+                        options={
+                            sellable.some((s) => s.id === l.itemId)
+                              ? sellable.map((s) => ({ value: s.id, label: s.name }))
+                              : // A line already carrying an item that has
+                                // since been deactivated keeps it selectable.
+                                [
+                                  { value: l.itemId, label: l.name },
+                                  ...sellable.map((s) => ({ value: s.id, label: s.name })),
+                                ]
+                          }
                         className="input select-glass col-span-5"
                       />
                       <input

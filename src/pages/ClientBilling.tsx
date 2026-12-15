@@ -53,6 +53,8 @@ import {
   useCancelClientInvoicePayment,
 } from "@/hooks/useClients";
 import type { GenerateMonthlyInvoicesNowResult } from "@/hooks/useClients";
+import { usePaymentChannels } from "@/hooks/useSupplierPayments";
+import { mobileMoneySelectOptions } from "@/lib/paymentChannels";
 import { useItems } from "@/hooks/useItems";
 import PhoneInput from "@/components/common/PhoneInput";
 import OfficerCombobox from "@/components/features/clientbilling/OfficerCombobox";
@@ -2564,8 +2566,9 @@ function WorkEntryModal({
 
   const client = clients.find((c) => c.id === clientId);
   const staff = client?.staff || [];
-  // Sellable inventory (excludes pure raw materials and channel-hidden items).
-  const sellableItems = items.filter((i) => i.itemType !== "material" && i.canSell !== false);
+  // Sellable inventory (excludes pure raw materials, channel-hidden and
+  // deactivated items).
+  const sellableItems = items.filter((i) => i.itemType !== "material" && i.canSell !== false && i.active !== false);
 
   const initialServiceKey = entry
     ? entry.serviceId
@@ -3655,6 +3658,8 @@ function PaymentModal({
   const [amount, setAmount] = useState(invoice.amountDue);
   const [paymentDate, setPaymentDate] = useState(todayISO());
   const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [momoChannelId, setMomoChannelId] = useState("");
+  const { data: paymentChannels = [] } = usePaymentChannels();
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
 
@@ -3669,6 +3674,7 @@ function PaymentModal({
         paymentDate,
         amount,
         paymentMethod: method,
+        paymentChannelId: method === "mobile_money" ? momoChannelId || null : null,
         reference: reference || null,
         notes: notes || null,
         actor,
@@ -3761,10 +3767,24 @@ function PaymentModal({
                   { value: "cash", label: "Cash" },
                   { value: "transfer", label: "Bank transfer" },
                   { value: "card", label: "Card" },
+                  { value: "mobile_money", label: "Mobile Money" },
                 ]}
                 className="input select-glass mt-1"
               />
             </div>
+            {method === "mobile_money" && (
+              <div>
+                <label htmlFor="cb-pay-momo-channel" className="label">MoMo channel</label>
+                <GlassSelect
+                  id="cb-pay-momo-channel"
+                  value={momoChannelId}
+                  onChange={setMomoChannelId}
+                  ariaLabel="Mobile money channel"
+                  options={mobileMoneySelectOptions(paymentChannels)}
+                  className="input select-glass mt-1"
+                />
+              </div>
+            )}
             <div>
               <label htmlFor="cb-pay-ref" className="label">Reference</label>
               <input

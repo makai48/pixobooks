@@ -72,6 +72,56 @@ describe("buildCashLedger", () => {
     });
   });
 
+  it("counts cash supplier payments as till cash out on the payment date", () => {
+    const ledger = buildCashLedger({
+      payments: [
+        { sale_id: "s1", amount: 1000, payment_method: "cash", created_at: "2026-10-29T10:00:00Z" },
+      ],
+      supplierPayments: [
+        // PO settled in cash on the 29th (signed ledger amount).
+        { amount: -300, payment_channel: "cash", entry_type: "payment", created_at: "2026-10-29T15:00:00Z" },
+        // Bank / MoMo settlements never touch the till.
+        { amount: -200, payment_channel: "bank", entry_type: "payment", created_at: "2026-10-29T16:00:00Z" },
+        { amount: -100, payment_channel: "mtn_momo", entry_type: "payment", created_at: "2026-10-30T09:00:00Z" },
+        // The purchase liability itself is not a cash movement.
+        { amount: 500, payment_channel: "cash", entry_type: "purchase", created_at: "2026-10-29T15:00:00Z" },
+      ],
+    });
+    expect(ledger.day("2026-10-29").cashExpenses).toBe(300);
+    expect(ledger.day("2026-10-29").net).toBe(700);
+    // The cash really left, so the next day's b/f drops by the payment.
+    expect(ledger.openingBalance("2026-10-30")).toBe(700);
+    expect(ledger.day("2026-10-30").cashExpenses).toBe(0);
+  });
+
+  it("counts cash client-invoice receipts as till cash in", () => {
+    const ledger = buildCashLedger({
+      clientReceipts: [
+        { amount: 400, payment_method: "cash", payment_date: "2026-10-29", cancelled: false },
+        { amount: 250, payment_method: "card", payment_date: "2026-10-29", cancelled: false },
+        { amount: 999, payment_method: "cash", payment_date: "2026-10-29", cancelled: true },
+      ],
+    });
+    expect(ledger.day("2026-10-29").cashSales).toBe(400);
+    expect(ledger.openingBalance("2026-10-30")).toBe(400);
+  });
+
+  it("keeps a legacy cash sale's till portion when later collected by mobile money", () => {
+    const ledger = buildCashLedger({
+      payments: [
+        // Later MoMo collection on a legacy partial sale (no cash row).
+        { sale_id: "legacy-partial", amount: 200, payment_method: "mobile_money", created_at: "2026-10-30T09:00:00Z" },
+      ],
+      sales: [
+        // amount_paid now includes the MoMo collection: 500 cash + 200 MoMo.
+        { id: "legacy-partial", amount_paid: 700, payment_method: "partial", created_at: "2026-10-29T12:00:00Z" },
+      ],
+    });
+    // The cash portion stays on the sale day; MoMo money never enters the till.
+    expect(ledger.day("2026-10-29").cashSales).toBe(500);
+    expect(ledger.day("2026-10-30").cashSales).toBe(0);
+  });
+
   it("never double-counts a sale that has payment rows", () => {
     const ledger = buildCashLedger(base);
     // 100 payment + 25 legacy only (the backed sale's amount_paid is skipped).

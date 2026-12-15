@@ -96,6 +96,8 @@ export type CheckoutInput = {
   customerName?: string | null;
   orderDiscountPct: number;
   paymentMethod: PaymentMethod;
+  /** Mobile-money provider channel, when paymentMethod is mobile_money. */
+  paymentChannelId?: string | null;
   cashierId: string | null;
   cashierName: string;
   cashierEmail?: string | null;
@@ -185,10 +187,58 @@ export function useCompleteSale() {
   });
 }
 
+/**
+ * Sale payments inside a business-local period window (wide UTC fetch,
+ * local-date filtered by the caller). Used by the Mobile Money statement,
+ * whose rows must follow the day money actually moved — including later
+ * collections on credit/partial sales and void refunds.
+ */
+export function useSalePaymentsForPeriod(
+  from?: string,
+  to?: string,
+  enabled = true,
+) {
+  const active = useActiveBusiness();
+  const businessId = active === "none" ? null : active;
+  return useQuery({
+    queryKey: ["sale_payments_period", businessId, from, to],
+    enabled: enabled && !!businessId && !!from && !!to,
+    queryFn: async (): Promise<SalePayment[]> => {
+      if (!businessId || !from || !to) return [];
+      const start = new Date(`${from}T00:00:00.000Z`);
+      start.setUTCDate(start.getUTCDate() - 2);
+      const end = new Date(`${to}T00:00:00.000Z`);
+      end.setUTCDate(end.getUTCDate() + 3);
+      const run = (cols: string) =>
+        supabase
+          .from("sale_payments")
+          .select(cols)
+          .eq("business_id", businessId)
+          .gte("created_at", start.toISOString())
+          .lt("created_at", end.toISOString())
+          .order("created_at", { ascending: true });
+      const withChannel =
+        "id, sale_id, business_id, amount, payment_method, payment_channel_id, received_by, received_by_name, notes, created_at";
+      let result = await run(withChannel);
+      if (result.error) {
+        // Pre-20261215000003 schema: retry without the attribution column.
+        result = await run(
+          "id, sale_id, business_id, amount, payment_method, received_by, received_by_name, notes, created_at",
+        );
+      }
+      if (result.error) throw result.error;
+      return (result.data || []).map(mapSalePayment);
+    },
+    refetchInterval: POLL.off,
+  });
+}
+
 export type AddPaymentInput = {
   saleId: string;
   amount: number;
   paymentMethod: PaymentMethod;
+  /** Mobile-money provider channel, when paymentMethod is mobile_money. */
+  paymentChannelId?: string | null;
   receivedBy: string | null;
   receivedByName: string;
   notes?: string;
@@ -212,6 +262,11 @@ export function useAddSalePayment() {
           (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
             ? crypto.randomUUID()
             : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+        // Sent only with an attributed provider so collections keep working
+        // before 20261215000004 is applied (the 8th RPC argument then exists).
+        ...(p.paymentMethod === "mobile_money" && p.paymentChannelId
+          ? { p_payment_channel_id: p.paymentChannelId }
+          : {}),
       });
       if (error) throw error;
       return mapSale(data as Record<string, unknown>);

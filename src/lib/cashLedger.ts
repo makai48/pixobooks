@@ -19,7 +19,10 @@
  *
  *   cash in   → `sale_payments` rows with method = cash (payment date)
  *   fallback  → cash/partial `sales` with no payment row (sale date)
- *   cash out  → `expenses` with method = cash (expense date)
+ *   cash out  → `expenses` with method = cash (expense date), plus
+ *               supplier payments settled in cash (payment date) - PO
+ *               receipt/settlement money leaves the till without ever
+ *               becoming an expense row
  *   banking   → `bank_deposits` (deposit date)
  *
  * `openingBalance(date)` is therefore the sum of every net cash movement
@@ -56,6 +59,20 @@ export type CashExpenseRow = {
   category?: string | null;
 };
 
+export type CashSupplierPaymentRow = {
+  amount?: number | null;
+  payment_channel?: string | null;
+  entry_type?: string | null;
+  created_at?: string | null;
+};
+
+export type CashClientReceiptRow = {
+  amount?: number | null;
+  payment_method?: string | null;
+  payment_date?: string | null;
+  cancelled?: boolean | null;
+};
+
 export type CashDepositRow = {
   amount?: number | null;
   deposited_at?: string | null;
@@ -66,6 +83,10 @@ export type CashLedgerInput = {
   sales?: CashSaleRow[];
   expenses?: CashExpenseRow[];
   deposits?: CashDepositRow[];
+  /** Supplier payments (signed ledger amounts); only cash ones move the till. */
+  supplierPayments?: CashSupplierPaymentRow[];
+  /** Client-invoice receipts; only cash ones enter the till. */
+  clientReceipts?: CashClientReceiptRow[];
   /** Expense category treated as admin's drawings (default "Drawings"). */
   drawingsCategory?: string;
 };
@@ -73,7 +94,7 @@ export type CashLedgerInput = {
 export type CashDayFlow = {
   /** Cash received into the till (sale payments + legacy cash sales). */
   cashSales: number;
-  /** Cash expenses excluding drawings. */
+  /** Cash expenses excluding drawings, including cash paid to suppliers. */
   cashExpenses: number;
   /** Admin drawings paid from the till. */
   drawings: number;
@@ -160,9 +181,20 @@ export function buildCashLedger(input: CashLedgerInput): CashLedger {
   // Voided sales keep their original cash on the day it was taken; the void
   // posts a negative "refund" payment row on the day of the reversal (see
   // useVoidSale), so past b/f figures are never rewritten.
-  const paymentBacked = new Set<string>();
+  // Only CASH payment rows back a sale for till purposes. A legacy cash
+  // sale later collected by card/mobile money has a non-cash payment row
+  // but no cash row: its original cash portion must still fall back below
+  // (amount_paid minus the non-cash collections), not vanish with the sale.
+  const cashBacked = new Set<string>();
+  const nonCashBySale = new Map<string, number>();
   for (const p of payments) {
-    if (p.sale_id) paymentBacked.add(String(p.sale_id));
+    if (!p.sale_id) continue;
+    const saleId = String(p.sale_id);
+    if (isCash(p.payment_method)) {
+      cashBacked.add(saleId);
+    } else if (num(p.amount) > 0) {
+      nonCashBySale.set(saleId, (nonCashBySale.get(saleId) || 0) + num(p.amount));
+    }
   }
 
   for (const p of payments) {
@@ -172,12 +204,22 @@ export function buildCashLedger(input: CashLedgerInput): CashLedger {
     day(date).cashSales += num(p.amount);
   }
 
+  // Client-invoice receipts paid in cash enter the till on their payment
+  // date (they are not sale_payments, so without this the till and the
+  // cash channel balance both miss money that physically arrived).
+  for (const r of input.clientReceipts ?? []) {
+    if (r.cancelled || !isCash(r.payment_method)) continue;
+    const date = dayOfDate(r.payment_date);
+    if (!date) continue;
+    day(date).cashSales += num(r.amount);
+  }
+
   for (const s of sales) {
     const id = s.id ? String(s.id) : "";
-    if (id && paymentBacked.has(id)) continue;
+    if (id && cashBacked.has(id)) continue;
     const method = String(s.payment_method || "").toLowerCase();
     if (method !== "cash" && method !== "partial") continue;
-    const amount = num(s.amount_paid);
+    const amount = Math.max(0, num(s.amount_paid) - (id ? nonCashBySale.get(id) || 0 : 0));
     if (amount <= 0) continue;
     const date = localISODate(s.created_at || "");
     if (!date) continue;
@@ -191,6 +233,19 @@ export function buildCashLedger(input: CashLedgerInput): CashLedger {
     const amount = num(e.amount);
     if (String(e.category || "") === drawingsCategory) day(date).drawings += amount;
     else day(date).cashExpenses += amount;
+  }
+
+  // Supplier settlements paid in cash: the money left the till on the
+  // payment date even though no expense row exists for it. They ride in
+  // cashExpenses so the sheet's persisted figures stay consistent; the
+  // channel derivation already subtracts the same outflow from the cash
+  // channel balance, so till and channel now move together.
+  for (const p of input.supplierPayments ?? []) {
+    if (String(p.entry_type || "payment") !== "payment") continue;
+    if (!isCash(p.payment_channel)) continue;
+    const date = localISODate(p.created_at || "");
+    if (!date) continue;
+    day(date).cashExpenses += Math.abs(num(p.amount));
   }
 
   for (const d of deposits) {

@@ -80,6 +80,9 @@ export default function POModal({
       items.filter(
         (i) =>
           i.canPurchase !== false &&
+          // Deactivated items are not offered for new lines; a line already
+          // carrying one keeps it visible via materialChoices below.
+          i.active !== false &&
           i.productCategory !== "service" &&
           i.productCategory !== "kit"
       ),

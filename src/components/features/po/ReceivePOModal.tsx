@@ -1,7 +1,8 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { X, PackageCheck, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { useReceivePO } from "@/hooks/usePurchaseOrders";
+import { useAuth } from "@/hooks/useAuth";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useItems } from "@/hooks/useItems";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
@@ -15,7 +16,8 @@ import { convertQuantity, relatedUoms, validateTransactionQty } from "@/lib/uom"
 import type { POLine, PurchaseOrder } from "@/types";
 import { toErrorMessage } from "@/lib/utils";
 import { useDialogA11y } from "@/lib/useDialogA11y";
-import { validateSettlement } from "@/lib/paymentAllocation";
+import { allocateAcrossChannels, validateSettlement } from "@/lib/paymentAllocation";
+import { mobileMoneyLabel, mobileMoneyOrder } from "@/lib/paymentChannels";
 
 type Props = {
   po: PurchaseOrder;
@@ -31,6 +33,11 @@ type Props = {
  * audit/reference.
  */
 export default function ReceivePOModal({ po, onClose }: Props) {
+  const { can } = useAuth();
+  // Balances are visible only to cleared users. Everyone else can still
+  // receive: they enter amounts blind and the settlement RPC judges the real
+  // balance inside its transaction.
+  const canSeeBalances = can("finance.channels.view") || can("settings.manage");
   const { data: settings } = useShopSettings();
   const { data: items = [] } = useItems();
   const titleId = useId();
@@ -38,7 +45,11 @@ export default function ReceivePOModal({ po, onClose }: Props) {
   const { data: conversions = [] } = useUnitConversions();
   const { data: uoms = [] } = useUoms();
   const { data: suppliers = [] } = useSuppliers();
-  const { data: channels = [] } = usePaymentChannelBalances();
+  const {
+    data: channels = [],
+    isLoading: channelsLoading,
+    refetch: refetchChannels,
+  } = usePaymentChannelBalances(po.businessId || undefined);
   const receive = useReceivePO();
   const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
@@ -59,13 +70,16 @@ export default function ReceivePOModal({ po, onClose }: Props) {
       return seeded;
     })
   );
-  const [settlementMode, setSettlementMode] = useState<
-    "credit" | "channels" | "mixed"
-  >("credit");
   const [channelAmounts, setChannelAmounts] = useState<Record<string, number>>(
     {},
   );
   const [dueDate, setDueDate] = useState("");
+
+  // Balances move between sessions (sales, expenses, banking), so always read
+  // them fresh when this receipt is opened instead of trusting a cached list.
+  useEffect(() => {
+    void refetchChannels();
+  }, [refetchChannels]);
 
   const supplier = suppliers.find(
     (candidate) =>
@@ -79,20 +93,42 @@ export default function ReceivePOModal({ po, onClose }: Props) {
   const receiptValue =
     receiptSubtotal +
     (po.subtotal > 0 ? (Number(po.tax || 0) * receiptSubtotal) / po.subtotal : 0);
-  const activeAllocations = channels
-    .filter((channel) => channel.active)
-    .map((channel) => ({
-      id: channel.name,
-      amount: channelAmounts[channel.id] ?? 0,
-      available: channel.balance,
-    }));
-  const settlementCheck = validateSettlement(
-    settlementMode,
-    receiptValue,
-    activeAllocations,
-  );
+  const orderedChannels = useMemo(() => {
+    const priority: Record<string, number> = {
+      cash: 0,
+      bank: 1,
+      mobile_money: 2,
+      other: 3,
+    };
+    return channels
+      .filter((channel) => channel.active)
+      .slice()
+      .sort(
+        (a, b) =>
+          (priority[a.kind] ?? 3) - (priority[b.kind] ?? 3) ||
+          (a.kind === "mobile_money" && b.kind === "mobile_money"
+            ? mobileMoneyOrder(a.code) - mobileMoneyOrder(b.code)
+            : 0) ||
+          a.name.localeCompare(b.name),
+      );
+  }, [channels]);
+  const activeAllocations = orderedChannels.map((channel) => ({
+    id: channel.id,
+    label:
+      channel.kind === "mobile_money"
+        ? mobileMoneyLabel(channel)
+        : channel.name,
+    amount: channelAmounts[channel.id] ?? 0,
+    available: canSeeBalances ? channel.balance : null,
+  }));
+  const settlementCheck = validateSettlement(receiptValue, activeAllocations);
   const allocatedTotal = settlementCheck.allocatedTotal;
   const creditAmount = settlementCheck.creditAmount;
+
+  const splitAcrossChannels = () => {
+    const split = allocateAcrossChannels(receiptValue, activeAllocations);
+    setChannelAmounts(split.allocations);
+  };
 
   const setReceived = (idx: number, value: number) =>
     setLines((rows) =>
@@ -184,15 +220,12 @@ export default function ReceivePOModal({ po, onClose }: Props) {
           `Select or create supplier "${po.vendor}" before recording supplier credit.`,
         );
       }
-      const allocations =
-        settlementMode === "credit"
-          ? []
-          : Object.entries(channelAmounts)
-              .filter(([, amount]) => Number(amount) > 0)
-              .map(([channelId, amount]) => ({
-                channel_id: channelId,
-                amount: Number(amount),
-              }));
+      const allocations = orderedChannels
+        .map((channel) => ({
+          channel_id: channel.id,
+          amount: Number(channelAmounts[channel.id] ?? 0),
+        }))
+        .filter(({ amount }) => amount > 0);
       await receive.mutateAsync({
         id: po.id,
         lines: converted,
@@ -349,102 +382,132 @@ export default function ReceivePOModal({ po, onClose }: Props) {
 
           <div className="paper-card space-y-2 border border-brand/30 bg-brand/5 p-3 md:p-4">
             <div className="flex items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-mute">
                   Settlement
                 </div>
-                <div className="text-sm font-bold">
+                <div className="truncate text-sm font-bold">
                   Receipt value {formatCurrency(receiptValue, settings?.currency)}
                 </div>
               </div>
-              <span className="chip bg-ink/5 text-[10px]">
-                Credit {formatCurrency(creditAmount, settings?.currency)}
-              </span>
+              {canSeeBalances && (
+                <button
+                  type="button"
+                  onClick={splitAcrossChannels}
+                  disabled={channelsLoading || receiptValue <= 0 || orderedChannels.length === 0}
+                  className="btn btn-outline btn-sm shrink-0"
+                  title="Fill the channel amounts from their available balances, in Cash, Bank, Mobile Money order"
+                >
+                  Split across channels
+                </button>
+              )}
             </div>
-            <label className="grid gap-1 text-[10px] font-semibold uppercase tracking-wide text-ink-mute">
-              Settlement method
-              <select
-                value={settlementMode}
-                onChange={(event) =>
-                  setSettlementMode(
-                    event.target.value as "credit" | "channels" | "mixed",
-                  )
-                }
-                className="input h-11 text-xs"
-              >
-                <option value="credit">Credit purchase — owe supplier</option>
-                <option value="channels">One payment channel</option>
-                <option value="mixed">Mixed payment + supplier credit</option>
-              </select>
-            </label>
-            {settlementMode !== "credit" && (
+
+            {channelsLoading ? (
+              <div className="rounded border border-line bg-paper/60 p-2 text-xs text-ink-mute">
+                {canSeeBalances
+                  ? "Loading channel balances…"
+                  : "Loading payment channels…"}
+              </div>
+            ) : orderedChannels.length === 0 ? (
+              <div className="rounded border border-danger/30 bg-danger/5 p-2 text-xs text-danger">
+                No active payment channels are available. Apply the supplier
+                settlement migration or reactivate a channel before receiving.
+              </div>
+            ) : (
               <div className="space-y-2">
-                {channels.length === 0 ? (
-                  <div className="rounded border border-danger/30 bg-danger/5 p-2 text-xs text-danger">
-                    No payment channels are configured. Apply the supplier
-                    settlement migration or use supplier credit.
-                  </div>
-                ) : (
-                  channels
-                    .filter((channel) => channel.active)
-                    .map((channel) => (
-                      <div
-                        key={channel.id}
-                        className="grid grid-cols-[minmax(0,1fr)_140px] items-center gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-semibold">
-                            {channel.name}
-                          </div>
-                          <div className="text-[10px] text-ink-mute">
-                            Available{" "}
-                            {formatCurrency(channel.balance, settings?.currency)}
-                          </div>
-                        </div>
-                        <AmountInput
-                          value={channelAmounts[channel.id] ?? 0}
-                          onChange={(value) =>
-                            setChannelAmounts((current) => ({
-                              ...current,
-                              [channel.id]: value,
-                            }))
-                          }
-                          min={0}
-                          ariaLabel={`${channel.name} payment allocation`}
-                          className="input h-10 text-right"
-                        />
+                {orderedChannels.map((channel) => (
+                  <div
+                    key={channel.id}
+                    className="grid grid-cols-[minmax(0,1fr)_140px] items-center gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold">
+                        {channel.kind === "mobile_money"
+                          ? mobileMoneyLabel(channel)
+                          : channel.name}
                       </div>
-                    ))
-                )}
-              </div>
-            )}
-            {creditAmount > 0 && (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded border border-warning/30 bg-warning/5 p-2 text-xs">
-                  Supplier credit:{" "}
-                  <strong>{formatCurrency(creditAmount, settings?.currency)}</strong>
-                  <div className="mt-0.5 text-[10px] text-ink-mute">
-                    {supplier
-                      ? `Linked to ${supplier.name}`
-                      : `No supplier account matches "${po.vendor}"`}
+                      {canSeeBalances && channel.balance != null && (
+                        <div className="text-[10px] text-ink-mute">
+                          Available{" "}
+                          {formatCurrency(channel.balance, settings?.currency)}
+                          {(channelAmounts[channel.id] ?? 0) >
+                            channel.balance + 0.01 && (
+                            <span className="block font-semibold text-danger">
+                              Entered{" "}
+                              {formatCurrency(
+                                channelAmounts[channel.id] ?? 0,
+                                settings?.currency,
+                              )}{" "}
+                              exceeds available by{" "}
+                              {formatCurrency(
+                                (channelAmounts[channel.id] ?? 0) -
+                                  Math.max(0, channel.balance),
+                                settings?.currency,
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <AmountInput
+                      value={channelAmounts[channel.id] ?? 0}
+                      onChange={(value) =>
+                        setChannelAmounts((current) => ({
+                          ...current,
+                          [channel.id]: value,
+                        }))
+                      }
+                      min={0}
+                      ariaLabel={`${channel.name} payment allocation`}
+                      className="input h-10 text-right"
+                    />
                   </div>
-                </div>
-                <label className="grid gap-1 text-[10px] font-semibold uppercase tracking-wide text-ink-mute">
-                  Due date
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(event) => setDueDate(event.target.value)}
-                    className="input h-10 text-xs"
-                  />
-                </label>
+                ))}
               </div>
             )}
-            {allocatedTotal > receiptValue + 0.01 && (
-              <div className="text-xs font-semibold text-danger">
-                Allocations exceed the receipt value.
+
+            {receiptValue > 0 && !settlementCheck.ok && (
+              <div className="rounded border border-danger/30 bg-danger/5 p-2 text-xs font-semibold text-danger">
+                {settlementCheck.error}
               </div>
             )}
+
+            <div className="num flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-brand/20 pt-2 text-xs text-ink-soft">
+              <span>
+                Paid now{" "}
+                <strong className="text-ink">
+                  {formatCurrency(allocatedTotal, settings?.currency)}
+                </strong>
+              </span>
+              {creditAmount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Supplier credit{" "}
+                    <strong className="text-ink">
+                      {formatCurrency(creditAmount, settings?.currency)}
+                    </strong>
+                    {!supplier?.id && (
+                      <span className="text-danger">
+                        {" "}
+                        — no supplier account matches {po.vendor}
+                      </span>
+                    )}
+                  </span>
+                  <label className="ml-auto flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-mute">
+                    Due date
+                    <input
+                      type="date"
+                      value={dueDate}
+                      onChange={(event) => setDueDate(event.target.value)}
+                      className="input h-8 w-[138px] text-xs"
+                      aria-label="Supplier credit due date"
+                    />
+                  </label>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
@@ -454,7 +517,13 @@ export default function ReceivePOModal({ po, onClose }: Props) {
           </button>
           <button
             onClick={confirm}
-            disabled={receive.isPending}
+            disabled={
+              receive.isPending ||
+              channelsLoading ||
+              zeroReceipts ||
+              !settlementCheck.ok ||
+              (creditAmount > 0 && !supplier?.id)
+            }
             className="btn btn-primary"
           >
             <PackageCheck className="w-4 h-4" />

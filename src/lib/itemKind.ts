@@ -11,7 +11,17 @@
 export type ItemKindFields = {
   productCategory?: string | null;
   itemType?: string | null;
+  active?: boolean | null;
 };
+
+/**
+ * A deactivated item keeps its row, stock and history but must never be
+ * offered for a new transaction or count. A missing flag (legacy row or a
+ * database where the column has not been added yet) reads as active.
+ */
+export function isActiveItem(item: ItemKindFields | null | undefined): boolean {
+  return item?.active !== false;
+}
 
 /**
  * A service is billed work: labour, a session, a project.

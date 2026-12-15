@@ -3,7 +3,12 @@ import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { mapItem } from "@/lib/mappers";
 import { toErrorMessage } from "@/lib/utils";
-import { isAnonPrivilegeError, requireWriteSession } from "@/lib/writeSession";
+import {
+  ITEM_ACTIVE_FLAG_MISSING_MESSAGE,
+  isAnonPrivilegeError,
+  isMissingActiveFlagError,
+  requireWriteSession,
+} from "@/lib/writeSession";
 import type { Item } from "@/types";
 import { seedItems, seedCustomers } from "@/lib/seedData";
 import { useActiveBusiness } from "@/hooks/useBusinesses";
@@ -19,15 +24,27 @@ export function useItems() {
       // Storage), and a new wide column must never join the catalog payload
       // by default. Legacy rows that still carry an inline base64 image are
       // the only weight left here.
-      let q = supabase
-        .from("items")
-        .select(
-          "id, sku, barcode, name, category, price, cost, stock, base_unit, base_uom_id, units, bom, is_material, item_type, image_url, suppliers, emoji, low_stock_threshold, allow_decimal_qty, purchase_unit, sale_unit, purchase_uom_id, sale_uom_id, preferred_supplier_id, preferred_supplier_name, price_uom, cost_uom, product_category, can_purchase, can_sell, pos_visible, created_at, updated_at",
-        )
-        .order("name");
-      if (businessId) q = q.eq("business_id", businessId);
-      const { data, error } = await q;
-      if (error) throw error;
+      const columns =
+        "id, sku, barcode, name, category, price, cost, stock, base_unit, base_uom_id, units, bom, is_material, item_type, image_url, suppliers, emoji, low_stock_threshold, allow_decimal_qty, purchase_unit, sale_unit, purchase_uom_id, sale_uom_id, preferred_supplier_id, preferred_supplier_name, price_uom, cost_uom, product_category, can_purchase, can_sell, pos_visible, created_at, updated_at";
+      const fetchItems = (withActiveFlag: boolean) => {
+        let q = supabase
+          .from("items")
+          .select(withActiveFlag ? `${columns}, is_active` : columns)
+          .order("name");
+        if (businessId) q = q.eq("business_id", businessId);
+        return q;
+      };
+      const { data, error } = await fetchItems(true);
+      if (error) {
+        // The is_active column ships in its own migration
+        // (20261215000008). Until it is applied the app must keep loading
+        // the catalog, with every item reading as active - the mapper
+        // already defaults a missing flag that way.
+        if (!isMissingActiveFlagError(error)) throw error;
+        const retry = await fetchItems(false);
+        if (retry.error) throw retry.error;
+        return (retry.data || []).map(mapItem);
+      }
       return (data || []).map(mapItem);
     },
     // No polling: item writes invalidate this key and Realtime patches other
@@ -53,6 +70,9 @@ async function requireSignedInSession(): Promise<void> {
 
 function itemWriteError(error: unknown, action: string): Error {
   if (isAnonPrivilegeError(error)) return new Error(ITEM_SESSION_MESSAGE);
+  if (isMissingActiveFlagError(error)) {
+    return new Error(ITEM_ACTIVE_FLAG_MISSING_MESSAGE);
+  }
   return new Error(
     `Item could not be ${action}: ${toErrorMessage(error, "unknown database error")}`,
   );
@@ -94,6 +114,10 @@ export function buildItemRow(item: UpsertPayload): Record<string, unknown> {
     can_purchase: item.canPurchase ?? null,
     can_sell: item.canSell ?? null,
     pos_visible: item.posVisible ?? null,
+    // Only sent when the caller actually carries the flag: a partial payload
+    // that never read the item must not silently reactivate it, and a new
+    // item takes the column default (active).
+    ...(item.active === undefined ? {} : { is_active: item.active }),
     updated_at: new Date().toISOString(),
   };
 }
@@ -124,12 +148,27 @@ export function useUpsertItem() {
         const desiredStock = Number(item.stock ?? before?.stock ?? 0);
         const currentStock = Number(before?.stock ?? 0);
         const { stock: _stock, ...rest } = payload;
-        const { data, error } = await supabase
+        let { data, error } = await supabase
           .from("items")
           .update(rest)
           .eq("id", item.id)
           .select()
           .single();
+        if (error && isMissingActiveFlagError(error) && rest.is_active !== false) {
+          // Pre-0008 database: the form always carries the flag, so an
+          // ordinary edit would fail on a column that is not there yet.
+          // The item is active by definition until the column exists, so
+          // retrying without the flag changes nothing. A save that asks
+          // to deactivate (is_active === false) never retries - that
+          // intent needs the migration and fails with its instructions.
+          const { is_active: _flag, ...restNoFlag } = rest;
+          ({ data, error } = await supabase
+            .from("items")
+            .update(restNoFlag)
+            .eq("id", item.id)
+            .select()
+            .single());
+        }
         if (error) throw itemWriteError(error, "updated");
         if (Number.isFinite(desiredStock) && Math.abs(desiredStock - currentStock) > 1e-9) {
           const { executeStockWrite } = await import("@/lib/stockWrite");
@@ -146,11 +185,21 @@ export function useUpsertItem() {
       }
       const initial = Number(payload.stock ?? 0);
       const { stock: _initialStock, ...catalogPayload } = payload;
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("items")
         .insert({ ...catalogPayload, stock: 0 })
         .select()
         .single();
+      if (error && isMissingActiveFlagError(error) && catalogPayload.is_active !== false) {
+        // Same pre-0008 retry as the update path: a new item is active by
+        // default, so dropping the flag loses nothing.
+        const { is_active: _flag, ...catalogNoFlag } = catalogPayload;
+        ({ data, error } = await supabase
+          .from("items")
+          .insert({ ...catalogNoFlag, stock: 0 })
+          .select()
+          .single());
+      }
       if (error) throw itemWriteError(error, "saved");
       // Record the initial quantity as an opening movement so the ledger
       // starts from the same balance the item was created with.
@@ -197,6 +246,31 @@ export function useDeleteItem() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["items"] });
       qc.invalidateQueries({ queryKey: ["stock_movements"] });
+    },
+  });
+}
+
+/**
+ * Deactivate / reactivate one item. Deliberately a narrow flag update, not
+ * useUpsertItem: the full-form writer would need the whole catalog row, and
+ * a list toggle must never be able to clobber price, stock or type while
+ * flipping visibility. Stock, history and valuations are untouched either
+ * way; the item simply leaves (or rejoins) the transactional pickers.
+ */
+export function useSetItemActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
+      await requireSignedInSession();
+      const { error } = await supabase
+        .from("items")
+        .update({ is_active: active, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) throw itemWriteError(error, active ? "reactivated" : "deactivated");
+      return active;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["items"] });
     },
   });
 }

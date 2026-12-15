@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   explainWriteError,
   isAnonPrivilegeError,
+  isMissingActiveFlagError,
   SESSION_EXPIRED_MESSAGE,
 } from "./writeSession";
 
@@ -30,6 +31,38 @@ describe("isAnonPrivilegeError", () => {
   it("is false without a Postgres error shape", () => {
     expect(isAnonPrivilegeError(new Error("boom"))).toBe(false);
     expect(isAnonPrivilegeError(null)).toBe(false);
+  });
+});
+
+describe("isMissingActiveFlagError", () => {
+  it("recognizes the PGRST204 schema-cache error for is_active", () => {
+    expect(
+      isMissingActiveFlagError({
+        code: "PGRST204",
+        message: "Could not find the 'is_active' column of 'items' in the schema cache",
+      }),
+    ).toBe(true);
+  });
+
+  it("recognizes the Postgres 42703 form", () => {
+    expect(
+      isMissingActiveFlagError({
+        code: "42703",
+        message: "column items.is_active does not exist",
+      }),
+    ).toBe(true);
+  });
+
+  it("stays false for other columns and unrelated failures", () => {
+    expect(
+      isMissingActiveFlagError({
+        code: "PGRST204",
+        message: "Could not find the 'merchant_code' column of 'payment_channels' in the schema cache",
+      }),
+    ).toBe(false);
+    expect(isMissingActiveFlagError(anonPrivilege)).toBe(false);
+    expect(isMissingActiveFlagError(new Error("boom"))).toBe(false);
+    expect(isMissingActiveFlagError(null)).toBe(false);
   });
 });
 

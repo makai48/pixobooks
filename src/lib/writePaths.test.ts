@@ -3,6 +3,7 @@ import { buildLocalSale, buildSaleWrite, stampCheckoutInput } from "@/lib/saleWr
 import { isUniqueViolation } from "@/lib/syncEngine";
 import { buildStockWrite } from "@/lib/stockWrite";
 import { buildItemRow } from "@/hooks/useItems";
+import { mapItem } from "@/lib/mappers";
 import type { CheckoutInput } from "@/hooks/useSales";
 import type { Settings, Item } from "@/types";
 
@@ -51,6 +52,21 @@ describe("buildSaleWrite", () => {
     expect(b.paymentRow).not.toBeNull();
     expect(b.nextInvoice.nextNumber).toBe(1001);
     expect(b.status).toBe("paid");
+  });
+
+  it("attributes a mobile-money payment to its channel", () => {
+    const b = buildSaleWrite({
+      ...input,
+      paymentMethod: "mobile_money",
+      paymentChannelId: "channel-mtn",
+    });
+    expect(b.paymentRow?.payment_method).toBe("mobile_money");
+    expect(b.paymentRow?.payment_channel_id).toBe("channel-mtn");
+  });
+
+  it("omits the channel on non-mobile tenders", () => {
+    const b = buildSaleWrite({ ...input, paymentMethod: "cash" });
+    expect(b.paymentRow).not.toHaveProperty("payment_channel_id");
   });
 
   it("stamps created_at so the RPC never inserts a null timestamp", () => {
@@ -235,5 +251,31 @@ describe("buildItemRow", () => {
     const row = buildItemRow({ sku: "M", name: "Ink", itemType: "material" });
     expect(row.is_material).toBe(true);
     expect(row.item_type).toBe("material");
+  });
+
+  it("sends is_active only when the caller carries the flag", () => {
+    // A partial payload that never read the item must not reactivate it;
+    // new items take the column default instead.
+    expect("is_active" in buildItemRow({ sku: "A", name: "A" })).toBe(false);
+    expect(
+      buildItemRow({ sku: "A", name: "A", active: false }).is_active
+    ).toBe(false);
+    expect(
+      buildItemRow({ sku: "A", name: "A", active: true }).is_active
+    ).toBe(true);
+  });
+});
+
+describe("mapItem active flag", () => {
+  const baseRow = { id: "i1", sku: "S1", name: "Soap", category: "General" };
+
+  it("reads false only from an explicit false column", () => {
+    expect(mapItem({ ...baseRow, is_active: false }).active).toBe(false);
+    expect(mapItem({ ...baseRow, is_active: true }).active).toBe(true);
+  });
+
+  it("defaults active when the column is absent (pre-migration database)", () => {
+    expect(mapItem(baseRow).active).toBe(true);
+    expect(mapItem({ ...baseRow, is_active: null }).active).toBe(true);
   });
 });

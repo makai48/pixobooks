@@ -7,10 +7,11 @@ import {
   Copy,
   AlertTriangle,
   Package,
+  Power,
 } from "lucide-react";
 // Item image column removed from list views by design — images remain in ItemModal edit view.
 import { toast } from "sonner";
-import { useItems, useDeleteItem, useSeedSampleData } from "@/hooks/useItems";
+import { useItems, useDeleteItem, useSeedSampleData, useSetItemActive } from "@/hooks/useItems";
 import { useUnitConversions } from "@/hooks/useUnitConversions";
 import { useUoms } from "@/hooks/useUoms";
 import {
@@ -23,7 +24,7 @@ import { cn, formatCurrency, formatMoney, formatQuantity, toErrorMessage } from 
 import { computeItemCost, producibleFromBOM } from "@/lib/pos";
 import { marginPercent, saleUnitCost } from "@/lib/itemPricing";
 import { stockInSaleUnit } from "@/lib/stockDisplay";
-import { tracksStock } from "@/lib/itemKind";
+import { isActiveItem, tracksStock } from "@/lib/itemKind";
 import { ITEM_TYPE_META, type Item, type ItemType } from "@/types";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
 import GlassSelect from "@/components/ui/GlassSelect";
@@ -32,6 +33,8 @@ import QueryErrorState from "@/components/common/QueryErrorState";
 import StatCard from "@/components/ui/StatCard";
 
 type Tab = "all" | ItemType | "low";
+
+type StatusFilter = "active" | "inactive" | "all";
 
 const ItemModal = lazy(
   () => import("@/components/features/inventory/ItemModal"),
@@ -72,11 +75,16 @@ export default function Inventory() {
     });
   };
   const del = useDeleteItem();
+  const setItemActive = useSetItemActive();
   const seed = useSeedSampleData();
 
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [supplierFilter, setSupplierFilter] = useState("");
+  // Deactivated items leave the working catalog but stay reachable here so
+  // they can be reactivated; defaulting to Active keeps the register/day
+  // counts about what the shop can actually sell and buy.
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState<Item | null>(null);
   /** When set, ItemModal is opened as a new item pre-filled with this
@@ -104,9 +112,22 @@ export default function Inventory() {
         !supplierFilter ||
         (i.suppliers || []).some((s) => s.name === supplierFilter) ||
         i.preferredSupplierName === supplierFilter;
-      return matchQ && matchTab && matchSupplier;
+      const matchStatus =
+        statusFilter === "all" ||
+        (statusFilter === "active" ? isActiveItem(i) : !isActiveItem(i));
+      return matchQ && matchTab && matchSupplier && matchStatus;
     });
-  }, [items, q, tab, supplierFilter]);
+  }, [items, q, tab, supplierFilter, statusFilter]);
+
+  const statusItems = useMemo(
+    () =>
+      items.filter(
+        (i) =>
+          statusFilter === "all" ||
+          (statusFilter === "active" ? isActiveItem(i) : !isActiveItem(i))
+      ),
+    [items, statusFilter]
+  );
 
   /** Every supplier named on an item (any listed supplier or the preferred
    *  one), so the dropdown can only offer values that can match something. */
@@ -120,11 +141,14 @@ export default function Inventory() {
   }, [items]);
 
   const stats = useMemo(() => {
-    const products = items.filter((i) => i.itemType === "product").length;
-    const ready = items.filter((i) => i.itemType === "ready").length;
-    const materials = items.filter((i) => i.itemType === "material").length;
-    const intermediate = items.filter((i) => i.itemType === "intermediate").length;
-    const stocked = items.filter((i) => tracksStock(i));
+    // Headline counts and value describe the working (active) catalog:
+    // deactivated lines must not inflate low-stock or inventory value.
+    const activeItems = items.filter(isActiveItem);
+    const products = activeItems.filter((i) => i.itemType === "product").length;
+    const ready = activeItems.filter((i) => i.itemType === "ready").length;
+    const materials = activeItems.filter((i) => i.itemType === "material").length;
+    const intermediate = activeItems.filter((i) => i.itemType === "intermediate").length;
+    const stocked = activeItems.filter((i) => tracksStock(i));
     const invValue = stocked.reduce((s, m) => s + m.stock * m.cost, 0);
     const low = stocked.filter(
       (m) => m.stock <= (m.lowStockThreshold ?? 10)
@@ -154,6 +178,33 @@ export default function Inventory() {
     setModalOpen(false);
     setEditItem(null);
     setCloneFrom(null);
+  };
+
+  /** Deactivate (default direction) confirms first and names any stock it
+   *  still holds; reactivate is one click. The same toggle lives in the
+   *  item form's Active Channels, which is the phone path (the dense mobile
+   *  row has no room for a third icon button). */
+  const toggleActive = (i: Item) => {
+    const target = !isActiveItem(i);
+    if (
+      !target &&
+      !confirm(
+        `Deactivate "${i.name}"?\n\nIt will be hidden from the POS, purchase orders and picking lists. Its stock and history stay intact.${
+          i.stock > 0
+            ? `\n\nIt still holds ${formatQuantity(i.stock)} ${i.baseUnit}.`
+            : ""
+        }`
+      )
+    )
+      return;
+    setItemActive.mutate(
+      { id: i.id, active: target },
+      {
+        onSuccess: () =>
+          toast.success(target ? `${i.name} reactivated` : `${i.name} deactivated`),
+        onError: (e) => toast.error(toErrorMessage(e, "Could not update the item")),
+      }
+    );
   };
 
   const remove = (i: Item) => {
@@ -270,6 +321,18 @@ export default function Inventory() {
           ]}
           className="input input-sm select-glass max-md:px-1.5"
         />
+        <GlassSelect
+          id="inv-status"
+          value={statusFilter}
+          onChange={(v) => setStatusFilter(v as StatusFilter)}
+          ariaLabel="Filter by item status"
+          options={[
+            { value: "active", label: "Active items" },
+            { value: "inactive", label: "Inactive items" },
+            { value: "all", label: "All items" },
+          ]}
+          className="input input-sm select-glass max-md:px-1.5"
+        />
         {canEdit && (
           <button onClick={openNew} className="btn btn-primary btn-sm shrink-0">
             <Plus className="w-3.5 h-3.5 md:w-4 md:h-4" />
@@ -282,7 +345,7 @@ export default function Inventory() {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="text-[10px] md:text-xs text-ink-mute inline-flex items-center gap-1.5 md:gap-2">
           <Package className="w-3 h-3 md:w-3.5 md:h-3.5 shrink-0" />
-          {filtered.length} of {items.length}{" "}
+          {filtered.length} of {statusItems.length}{" "}
           <span className="md:hidden">{canEdit ? "items · tap to edit" : "items"}</span>
           <span className="hidden md:inline">
             {canEdit ? "items · tap a row to edit" : "items"}
@@ -392,7 +455,14 @@ export default function Inventory() {
                         </td>
                         <td className="p-3">
                           <div className="min-w-0">
-                            <div className="font-semibold truncate">{it.name}</div>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <div className="font-semibold truncate">{it.name}</div>
+                              {!isActiveItem(it) && (
+                                <span className="chip shrink-0 border border-danger/30 bg-danger/10 text-danger">
+                                  Inactive
+                                </span>
+                              )}
+                            </div>
                             {it.bom && it.bom.length > 0 && (
                               <div className="text-[11px] text-ink-mute">
                                 BOM · {it.bom.length} material
@@ -479,11 +549,31 @@ export default function Inventory() {
                                 <Copy className="w-4 h-4" />
                               </button>
                             )}
+                            {can("inventory.edit") && (
+                              <button
+                                onClick={() => toggleActive(it)}
+                                className={cn(
+                                  "btn btn-ghost h-8 w-8 p-0",
+                                  !isActiveItem(it) && "text-success"
+                                )}
+                                title={
+                                  isActiveItem(it) ? "Deactivate item" : "Reactivate item"
+                                }
+                                aria-label={
+                                  isActiveItem(it)
+                                    ? `Deactivate ${it.name}`
+                                    : `Reactivate ${it.name}`
+                                }
+                              >
+                                <Power className="w-4 h-4" />
+                              </button>
+                            )}
                             {can("inventory.delete") && (
                               <button
                                 onClick={() => remove(it)}
                                 className="btn btn-ghost h-8 w-8 p-0 text-danger"
                                 title="Delete item"
+                                aria-label={`Delete ${it.name}`}
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -560,6 +650,11 @@ export default function Inventory() {
                             {TYPE_SHORT[it.itemType]}
                           </span>
                           <span className="flex-1 min-w-0 truncate font-medium">{it.name}</span>
+                          {!isActiveItem(it) && (
+                            <span className="shrink-0 text-[8px] font-bold uppercase tracking-wide text-danger">
+                              Inactive
+                            </span>
+                          )}
                           <span
                             className="num font-bold shrink-0"
                             title={meta.sellable ? "Selling price" : "Unit cost"}

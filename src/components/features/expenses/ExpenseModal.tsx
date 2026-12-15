@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useUpsertExpense } from "@/hooks/useExpenses";
+import { usePaymentChannels } from "@/hooks/useSupplierPayments";
+import { mobileMoneySelectOptions } from "@/lib/paymentChannels";
 import { useEmployeePrivateProfile, useEmployees } from "@/hooks/useEmployees";
 import { useAuth } from "@/hooks/useAuth";
 import { useShopSettings } from "@/hooks/useShopSettings";
@@ -73,9 +75,11 @@ export default function ExpenseModal({
     amount: 0,
     expenseDate: todayISO(),
     paymentMethod: "cash" as PaymentMethod,
+    paymentChannelId: "",
     vendor: "",
     notes: "",
   });
+  const { data: paymentChannels = [] } = usePaymentChannels();
   const [employeeId, setEmployeeId] = useState<string>("");
   const [salaryMonth, setSalaryMonth] = useState(currentMonthISO());
   const isSalary = form.category === "Salary";
@@ -116,6 +120,7 @@ export default function ExpenseModal({
         amount: expense.amount,
         expenseDate: expense.expenseDate,
         paymentMethod: expense.paymentMethod,
+        paymentChannelId: expense.paymentChannelId || "",
         vendor: expense.vendor || "",
         notes: expense.notes || "",
       });
@@ -184,6 +189,7 @@ export default function ExpenseModal({
     cash: "Cash",
     card: "Card",
     transfer: "Transfer",
+    mobile_money: "Mobile Money",
     credit: "Credit",
     partial: "Partial",
   };
@@ -228,6 +234,10 @@ export default function ExpenseModal({
         // Only cash drawings leave the physical till (see cashLedger);
         // transfer/card drawings are recorded without touching the till.
         paymentMethod: form.paymentMethod,
+        paymentChannelId:
+          form.paymentMethod === "mobile_money" && form.paymentChannelId
+            ? form.paymentChannelId
+            : null,
         // Salary payments do not have a vendor
         vendor: isSalary ? null : form.vendor.trim() || null,
         notes: form.notes.trim() || null,
@@ -489,6 +499,7 @@ export default function ExpenseModal({
                   { value: "cash", label: "Cash" },
                   { value: "card", label: "Card" },
                   { value: "transfer", label: "Transfer" },
+                  { value: "mobile_money", label: "Mobile Money" },
                 ]}
                 className="input select-glass"
                 fullWidth
@@ -522,6 +533,21 @@ export default function ExpenseModal({
               </div>
             )}
           </div>
+
+          {form.paymentMethod === "mobile_money" && (
+            <div>
+              <label htmlFor="exp-momo-channel" className={FIELD_LABEL}>Mobile money channel</label>
+              <GlassSelect
+                id="exp-momo-channel"
+                value={form.paymentChannelId || ""}
+                onChange={(v) => setForm({ ...form, paymentChannelId: v })}
+                ariaLabel="Mobile money channel"
+                options={mobileMoneySelectOptions(paymentChannels)}
+                className="input select-glass"
+                fullWidth
+              />
+            </div>
+          )}
 
           <div>
             <div className="flex items-center justify-between gap-2">

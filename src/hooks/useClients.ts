@@ -1022,6 +1022,8 @@ export type RecordClientPaymentInput = {
   paymentDate: string;
   amount: number;
   paymentMethod: PaymentMethod;
+  /** Mobile-money provider channel, when paymentMethod is mobile_money. */
+  paymentChannelId?: string | null;
   reference?: string | null;
   notes?: string | null;
   actor?: { id: string; name: string; role?: string };
@@ -1064,6 +1066,9 @@ export function useRecordClientPayment() {
             payment_date: input.paymentDate,
             amount,
             payment_method: input.paymentMethod,
+            ...(input.paymentMethod === "mobile_money" && input.paymentChannelId
+              ? { payment_channel_id: input.paymentChannelId }
+              : {}),
             reference: input.reference || null,
             notes: input.notes || null,
             received_by: input.actor?.id || null,

@@ -13,12 +13,14 @@ import {
   ArrowUpRight,
   ArrowRightLeft,
   Scale,
+  Smartphone,
+  Pencil,
   CheckCircle2,
   Info,
   ReceiptText,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useSales } from "@/hooks/useSales";
+import { useSales, useSalePaymentsForPeriod } from "@/hooks/useSales";
 import { useExpenses } from "@/hooks/useExpenses";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
@@ -47,20 +49,34 @@ import {
   latestReconciliationFor,
 } from "@/lib/bankingReconciliation";
 import { useDialogA11y } from "@/lib/useDialogA11y";
-import { useClientReceivablesTotals } from "@/hooks/useClients";
+import {
+  useClientInvoicePayments,
+  useClientReceivablesTotals,
+} from "@/hooks/useClients";
+import {
+  usePaymentChannelBalances,
+  usePaymentChannels,
+  useSupplierLedgerEntries,
+  useUpdateChannelNumbers,
+} from "@/hooks/useSupplierPayments";
+import {
+  isMerchantMomoChannel,
+  mobileMoneyLabel,
+  sortMobileMoneyChannels,
+} from "@/lib/paymentChannels";
 import { cn, formatCurrency, formatDate, formatDateTime, formatMoney, todayISO, localISODate, toErrorMessage } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
 import AmountInput from "@/components/ui/AmountInput";
 import GlassDatePicker from "@/components/ui/GlassDatePicker";
 import StatCard from "@/components/ui/StatCard";
 import MoneyText from "@/components/ui/MoneyText";
-import type { StandingOrder, StandingOrderKind, StandingOrderFrequency, BankDeposit } from "@/types";
+import type { PaymentChannel, StandingOrder, StandingOrderKind, StandingOrderFrequency, BankDeposit } from "@/types";
 import { MONTH_NAMES } from "@/types";
 import { EMPTY_DAY_FLOW, effectiveBankedToday } from "@/lib/cashLedger";
 import VatWorkbook from "@/components/features/finance/VatWorkbook";
 import "./financial-statements.css";
 
-type Tab = "cashbook" | "bank" | "pnl" | "vat" | "orders";
+type Tab = "cashbook" | "momo" | "bank" | "pnl" | "vat" | "orders";
 
 /** Tabs shown in Financial Statements, in order. Each one is gated by its own
  *  `finance.*.view` permission (see the component below). */
@@ -71,11 +87,15 @@ const FINANCE_TABS: {
   icon: import("lucide-react").LucideIcon;
 }[] = [
   { k: "cashbook", label: "Cashbook", short: "Cash", icon: Banknote },
+  { k: "momo", label: "Mobile Money", short: "MoMo", icon: Smartphone },
   { k: "bank", label: "Bank Statement", short: "Bank", icon: Landmark },
   { k: "pnl", label: "Profit & Loss", short: "P&L", icon: TrendingUp },
   { k: "vat", label: "VAT Return", short: "VAT", icon: ReceiptText },
   { k: "orders", label: "Standing Orders & Loans", short: "Orders", icon: Repeat },
 ];
+
+/** Payment-channel codes whose supplier payments belong on the MoMo ledger. */
+const MOMO_CODES: string[] = ["mobile_money", "mtn_momo", "airtel_money"];
 
 export default function FinancialStatements() {
   const { profile, can } = useAuth();
@@ -92,6 +112,8 @@ export default function FinancialStatements() {
    * `finance.manage`) are honoured as fallbacks so every employee that had
    * access before the split keeps exactly the same tabs and buttons. */
   const canCashbook = can("finance.cashbook.view") || can("finance.view");
+  const canMomo =
+    can("finance.momo.view") || can("finance.channels.view") || can("finance.view");
   const canBank =
     can("finance.bank.view") ||
     can("finance.bank.manage") ||
@@ -114,7 +136,9 @@ export default function FinancialStatements() {
       FINANCE_TABS.filter((t) =>
         t.k === "cashbook"
           ? canCashbook
-          : t.k === "bank"
+          : t.k === "momo"
+            ? canMomo
+            : t.k === "bank"
             ? canBank
             : t.k === "pnl"
               ? canPnl
@@ -122,7 +146,7 @@ export default function FinancialStatements() {
                 ? canVat
                 : canOrders
       ),
-    [canCashbook, canBank, canPnl, canVat, canOrders]
+    [canCashbook, canMomo, canBank, canPnl, canVat, canOrders]
   );
 
   const [tab, setTab] = useState<Tab>(() => allowedTabs[0]?.k ?? "cashbook");
@@ -152,6 +176,21 @@ export default function FinancialStatements() {
   const { data: deposits = [] } = useBankDeposits(from, to);
   const { data: reconciliations = [] } = useBankingReconciliations();
   const { data: orders = [] } = useStandingOrders();
+  const { data: paymentChannels = [] } = usePaymentChannels();
+  const { data: channelBalances = [] } = usePaymentChannelBalances();
+  const { data: supplierLedger = [] } = useSupplierLedgerEntries(undefined, {
+    from,
+    to,
+  });
+  const { data: periodSalePayments = [] } = useSalePaymentsForPeriod(
+    from,
+    to,
+    canMomo,
+  );
+  const { data: clientInvoicePayments = [] } = useClientInvoicePayments({
+    from,
+    to,
+  });
   const currency = settings?.currency || "USD";
   const ledger = useClientReceivablesTotals();
 
@@ -191,8 +230,23 @@ export default function FinancialStatements() {
     for (const d of deposits) {
       rows.push({ date: d.depositedAt, ref: (d.reference || d.id).slice(0, 8), description: `Banking to ${d.bankName || "bank"}`, debit: 0, credit: d.amount });
     }
+    // Cash paid to suppliers on PO settlement leaves the till without an
+    // expense row; without this the Cashbook balance never moves for it
+    // (the Mobile Money tab already lists its supplier payments).
+    for (const entry of supplierLedger) {
+      if (entry.entryType !== "payment" || entry.paymentChannel !== "cash") continue;
+      const day = localISODate(entry.createdAt);
+      if (day < from || day > to) continue;
+      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), description: `Supplier payment · ${entry.supplierName}`, debit: 0, credit: Math.abs(entry.amount) });
+    }
+    // Client-invoice cash receipts arrive in the till without a sale row.
+    for (const cp of clientInvoicePayments) {
+      if (cp.cancelled || String(cp.paymentMethod || "").toLowerCase() !== "cash") continue;
+      if (cp.paymentDate < from || cp.paymentDate > to) continue;
+      rows.push({ date: cp.paymentDate, ref: cp.number || cp.id.slice(0, 6).toUpperCase(), description: "Client payment · Cash", debit: cp.amount, credit: 0 });
+    }
     return rows.sort((a, b) => a.date.localeCompare(b.date));
-  }, [salesInMonth, expInMonth, deposits]);
+  }, [salesInMonth, expInMonth, deposits, supplierLedger, clientInvoicePayments, from, to]);
 
   const cashTotals = cashRows.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 });
   const cashBalance = cashTotals.debit - cashTotals.credit;
@@ -212,11 +266,96 @@ export default function FinancialStatements() {
         rows.push({ date: e.expenseDate, ref: e.id.slice(0, 6).toUpperCase(), description: `${e.category} · ${e.description}`, debit: 0, credit: e.amount });
       }
     }
+    // Bank-paid supplier settlements, same omission as the Cashbook.
+    for (const entry of supplierLedger) {
+      if (entry.entryType !== "payment" || entry.paymentChannel !== "bank") continue;
+      const day = localISODate(entry.createdAt);
+      if (day < from || day > to) continue;
+      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), description: `Supplier payment · ${entry.supplierName}`, debit: 0, credit: Math.abs(entry.amount) });
+    }
+    // Client-invoice card/transfer receipts land in the bank account.
+    for (const cp of clientInvoicePayments) {
+      if (cp.cancelled) continue;
+      const method = String(cp.paymentMethod || "").toLowerCase();
+      if (method !== "card" && method !== "transfer" && method !== "bank") continue;
+      if (cp.paymentDate < from || cp.paymentDate > to) continue;
+      rows.push({ date: cp.paymentDate, ref: cp.number || cp.id.slice(0, 6).toUpperCase(), description: `Client payment · ${method === "card" ? "Card" : "Transfer"}`, debit: cp.amount, credit: 0 });
+    }
     return rows.sort((a, b) => a.date.localeCompare(b.date));
-  }, [salesInMonth, expInMonth, deposits]);
+  }, [salesInMonth, expInMonth, deposits, supplierLedger, clientInvoicePayments, from, to]);
 
   const bankTotals = bankRows.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 });
   const bankBalance = bankTotals.debit - bankTotals.credit;
+
+  const momoRows: Row[] = useMemo(() => {
+    const rows: Row[] = [];
+    const channelName = (id?: string | null) => {
+      const channel = id ? paymentChannels.find((c) => c.id === id) : undefined;
+      return channel ? mobileMoneyLabel(channel) : undefined;
+    };
+    const anySaleById = new Map(sales.map((s) => [s.id, s]));
+    // Payments are the ledger: a POS tender, a later collection on a
+    // credit/partial sale, and a void refund each land on the day the
+    // money actually moved (the same culture as daily balancing).
+    const paidSaleIds = new Set<string>();
+    for (const p of periodSalePayments) {
+      const method = String(p.paymentMethod || "").toLowerCase();
+      const isMobile =
+        method === "mobile_money" || method === "momo" || !!p.paymentChannelId;
+      if (!isMobile) continue;
+      const day = localISODate(p.createdAt);
+      if (day < from || day > to) continue;
+      if (p.saleId) paidSaleIds.add(p.saleId);
+      const sale = p.saleId ? anySaleById.get(p.saleId) : undefined;
+      const provider = channelName(p.paymentChannelId);
+      const ref = sale?.number || p.id.slice(0, 6).toUpperCase();
+      if (p.amount >= 0) {
+        rows.push({ date: day, ref, description: `Mobile money${provider ? ` · ${provider}` : ""} · ${sale?.customerName || p.receivedByName || "Walk-in"}`, debit: p.amount, credit: 0 });
+      } else {
+        rows.push({ date: day, ref, description: p.notes || `Mobile money refund${provider ? ` · ${provider}` : ""}`, debit: 0, credit: Math.abs(p.amount) });
+      }
+    }
+    // Legacy mobile sales with no payment row fall back to amount_paid.
+    for (const s of salesInMonth) {
+      if (s.paymentMethod === "mobile_money" && s.amountPaid > 0 && !paidSaleIds.has(s.id)) {
+        rows.push({ date: localISODate(s.createdAt), ref: s.number, description: `Mobile money · ${s.customerName || "Walk-in"}`, debit: s.amountPaid, credit: 0 });
+      }
+    }
+    for (const cp of clientInvoicePayments) {
+      if (cp.cancelled) continue;
+      const method = String(cp.paymentMethod || "").toLowerCase();
+      if (method !== "mobile_money" && method !== "momo" && !cp.paymentChannelId) continue;
+      if (cp.paymentDate < from || cp.paymentDate > to) continue;
+      const provider = channelName(cp.paymentChannelId);
+      rows.push({ date: cp.paymentDate, ref: cp.number || cp.id.slice(0, 6).toUpperCase(), description: `Client payment${provider ? ` · ${provider}` : ""} · Mobile Money`, debit: cp.amount, credit: 0 });
+    }
+    for (const e of expInMonth) {
+      if (e.paymentMethod === "mobile_money") {
+        const provider = channelName(e.paymentChannelId);
+        rows.push({ date: e.expenseDate, ref: e.id.slice(0, 6).toUpperCase(), description: `${e.category}${provider ? ` · ${provider}` : ""} · ${e.description}`, debit: 0, credit: e.amount });
+      }
+    }
+    for (const entry of supplierLedger) {
+      if (entry.entryType !== "payment") continue;
+      if (!entry.paymentChannel || !MOMO_CODES.includes(entry.paymentChannel)) continue;
+      const day = localISODate(entry.createdAt);
+      if (day < from || day > to) continue;
+      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), description: `Supplier payment · ${mobileMoneyLabel({ code: entry.paymentChannel })}`, debit: 0, credit: Math.abs(entry.amount) });
+    }
+    return rows.sort((a, b) => a.date.localeCompare(b.date));
+  }, [sales, salesInMonth, periodSalePayments, clientInvoicePayments, expInMonth, supplierLedger, paymentChannels, from, to]);
+
+  const momoTotals = momoRows.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 });
+  const momoBalance = momoTotals.debit - momoTotals.credit;
+  const momoChannels = useMemo(
+    () =>
+      sortMobileMoneyChannels(
+        paymentChannels.filter((channel) => channel.kind === "mobile_money"),
+      ),
+    [paymentChannels],
+  );
+  const canSeeChannelBalances = can("finance.channels.view") || can("settings.manage");
+  const canManageChannelNumbers = can("settings.manage");
 
   const revenue = salesInMonth.reduce((s, x) => s + x.total, 0);
   const cogs = salesInMonth.reduce((s, x) => s + x.cost, 0);
@@ -330,7 +469,7 @@ export default function FinancialStatements() {
       {allowedTabs.length === 0 ? (
         <div className="paper-card p-6 text-center text-ink-mute text-sm">
           You do not have permission to view any finance statement. Ask an admin
-          for cashbook, bank, P&amp;L, VAT or orders access.
+          for cashbook, mobile money, bank, P&amp;L, VAT or orders access.
         </div>
       ) : (
       <div className="paper-card overflow-hidden">
@@ -347,6 +486,18 @@ export default function FinancialStatements() {
         <div className="p-2 md:p-4">
           {tab === "cashbook" && (
             <LedgerTable rows={cashRows} debitLabel="Cash in" creditLabel="Cash out" totals={cashTotals} balance={cashBalance} currency={currency} balanceLabel="Cash on hand" />
+          )}
+          {tab === "momo" && (
+            <MobileMoneyView
+              channels={momoChannels}
+              balances={channelBalances}
+              rows={momoRows}
+              totals={momoTotals}
+              balance={momoBalance}
+              currency={currency}
+              canSeeBalances={canSeeChannelBalances}
+              canManageNumbers={canManageChannelNumbers}
+            />
           )}
           {tab === "bank" && (
             <LedgerTable rows={bankRows} debitLabel="Deposits" creditLabel="Withdrawals" totals={bankTotals} balance={bankBalance} currency={currency} balanceLabel="Bank balance" />
@@ -468,6 +619,162 @@ function LedgerTable({ rows, debitLabel, creditLabel, totals, balance, currency,
           </tfoot>
         </table>
       </div>
+    </div>
+  );
+}
+
+function MobileChannelCard({ channel, balance, currency, canSeeBalances, canManageNumbers }: {
+  channel: PaymentChannel;
+  balance: number | null | undefined;
+  currency: string;
+  canSeeBalances: boolean;
+  canManageNumbers: boolean;
+}) {
+  const update = useUpdateChannelNumbers();
+  const merchant = isMerchantMomoChannel(channel.code);
+  const label = mobileMoneyLabel(channel);
+  const primarySaved = merchant
+    ? channel.merchantCode || channel.momoNumber || ""
+    : channel.phoneNumber || channel.momoNumber || "";
+  const [primary, setPrimary] = useState(primarySaved);
+  const [registeredName, setRegisteredName] = useState(channel.registeredName || "");
+  // Identifiers are read-only until Edit is pressed; the inputs and the
+  // Save/Cancel actions exist only inside that edit mode and collapse
+  // away again on save or cancel, so a saved card never keeps its form.
+  const [editing, setEditing] = useState(false);
+  const dirty =
+    primary !== primarySaved ||
+    registeredName !== (channel.registeredName || "");
+
+  const startEdit = () => {
+    setPrimary(primarySaved);
+    setRegisteredName(channel.registeredName || "");
+    setEditing(true);
+  };
+  const cancelEdit = () => {
+    setPrimary(primarySaved);
+    setRegisteredName(channel.registeredName || "");
+    setEditing(false);
+  };
+
+  const save = async () => {
+    try {
+      await update.mutateAsync(
+        merchant
+          ? { id: channel.id, merchantCode: primary, registeredName }
+          : { id: channel.id, phoneNumber: primary, registeredName },
+      );
+      toast.success(`Saved ${label} identifiers`);
+      setEditing(false);
+    } catch (err) {
+      // Stay in edit mode with the typed values intact so nothing is lost.
+      toast.error(toErrorMessage(err, "Channel identifiers could not be saved."));
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-line bg-paper/40 p-3 md:p-4">
+      <div className="flex items-center gap-2.5">
+        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-cyan-reg/12 text-cyan-reg">
+          <Smartphone className="h-5 w-5" />
+        </div>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-bold">{label}</div>
+          <div className="font-mono text-[10px] uppercase tracking-wide text-ink-mute">{channel.code}</div>
+        </div>
+        {canManageNumbers && !editing && (
+          <button
+            type="button"
+            className="tap-target ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line text-ink-soft transition hover:border-brand hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            onClick={startEdit}
+            aria-label={`Edit ${label} identifiers`}
+            title={`Edit ${label} identifiers`}
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+      <div className="mt-3 space-y-1 text-xs text-ink-soft">
+        <div className="flex justify-between gap-2">
+          <span className="shrink-0 text-ink-mute">{merchant ? "Merchant Code" : "Mobile Number"}</span>
+          <span className="num min-w-0 truncate text-right font-semibold" title={editing ? primary || undefined : primarySaved || undefined}>{editing ? (primary || "—") : (primarySaved || "Not recorded")}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="shrink-0 text-ink-mute">Registered Names</span>
+          <span className="num min-w-0 truncate text-right font-semibold" title={editing ? registeredName || undefined : channel.registeredName || undefined}>{editing ? (registeredName || "—") : (channel.registeredName || "Not recorded")}</span>
+        </div>
+        {canSeeBalances && channel.openingBalance > 0 && (
+          <div className="flex justify-between gap-2">
+            <span className="text-ink-mute">Opening balance</span>
+            <span className="num">{formatCurrency(channel.openingBalance, currency)}</span>
+          </div>
+        )}
+      </div>
+      <div className="mt-3 border-t border-line/70 pt-2">
+        <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-mute">Available balance</div>
+        {canSeeBalances && balance != null ? (
+          <div className="num mt-0.5 text-lg font-bold">{formatCurrency(balance, currency)}</div>
+        ) : canSeeBalances ? (
+          <div className="mt-0.5 text-sm text-ink-mute">—</div>
+        ) : (
+          <div className="mt-0.5 text-xs text-ink-mute">Hidden — you are not cleared to view balances</div>
+        )}
+      </div>
+      {canManageNumbers && editing && (
+        <div className="mt-3 grid gap-2 border-t border-line/70 pt-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+          <label className="label">
+            {merchant ? "Merchant Code" : "Mobile Number"}
+            <input autoFocus className="input mt-1" inputMode="tel" value={primary} onChange={(e) => setPrimary(e.target.value)} placeholder={merchant ? "Merchant code" : "+256 7XX XXX XXX"} aria-label={`${label} ${merchant ? "merchant code" : "mobile number"}`} />
+          </label>
+          <label className="label">
+            Registered Names
+            <input className="input mt-1" value={registeredName} onChange={(e) => setRegisteredName(e.target.value)} placeholder="Registered name(s)" aria-label={`${label} registered names`} />
+          </label>
+          <button type="button" className="btn btn-outline btn-sm h-10" disabled={update.isPending} onClick={cancelEdit}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary btn-sm h-10" disabled={!dirty || update.isPending} onClick={() => void save()}>
+            {update.isPending ? "Saving…" : "Save"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MobileMoneyView({ channels, balances, rows, totals, balance, currency, canSeeBalances, canManageNumbers }: {
+  channels: PaymentChannel[];
+  balances: { id: string; balance: number | null }[];
+  rows: { date: string; ref: string; description: string; debit: number; credit: number }[];
+  totals: { debit: number; credit: number };
+  balance: number;
+  currency: string;
+  canSeeBalances: boolean;
+  canManageNumbers: boolean;
+}) {
+  const balanceById = new Map(balances.map((channel) => [channel.id, channel.balance]));
+  return (
+    <div className="space-y-3 md:space-y-4">
+      {channels.length === 0 ? (
+        <div className="rounded-xl border border-warning/30 bg-warning/5 p-3 text-xs text-ink-soft">
+          No mobile-money channels exist for this business yet. They are created automatically
+          when a purchase order is received, or seeded by the mobile-money migration.
+        </div>
+      ) : (
+        <div className="grid gap-2 md:gap-3 lg:grid-cols-3">
+          {channels.map((channel) => (
+            <MobileChannelCard
+              key={channel.id}
+              channel={channel}
+              balance={balanceById.get(channel.id) ?? null}
+              currency={currency}
+              canSeeBalances={canSeeBalances}
+              canManageNumbers={canManageNumbers}
+            />
+          ))}
+        </div>
+      )}
+      <LedgerTable rows={rows} debitLabel="MoMo in" creditLabel="MoMo out" totals={totals} balance={balance} currency={currency} balanceLabel="Mobile money (period)" />
     </div>
   );
 }

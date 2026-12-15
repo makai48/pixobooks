@@ -313,15 +313,36 @@ export default function Assets() {
     () => rows.filter(({ asset }) => branchFilter === "all" || asset.branchId === branchFilter),
     [rows, branchFilter],
   );
+  const branchById = useMemo(
+    () => new Map(branches.map((branch) => [branch.id, branch.name])),
+    [branches]
+  );
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return scopedRows.filter(({ asset, valuation }) => {
       if (category !== "all" && asset.category !== category) return false;
       if (status !== "all" && valuation.status !== status) return false;
-      if (needle && !`${asset.assetNumber} ${asset.name} ${asset.category} ${asset.description || ""}`.toLowerCase().includes(needle)) return false;
+      // One search for a specific asset: number, name, category,
+      // description, owning branch, retirement reason and status wording.
+      if (
+        needle &&
+        ![
+          asset.assetNumber,
+          asset.name,
+          asset.category,
+          asset.description || "",
+          asset.retirementReason || "",
+          asset.branchId ? branchById.get(asset.branchId) ?? "" : "",
+          valuation.status,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)
+      )
+        return false;
       return true;
     });
-  }, [scopedRows, query, category, status]);
+  }, [scopedRows, query, category, status, branchById]);
   const summary = useMemo(() => scopedRows.reduce(
     (result, row) => ({
       cost: result.cost + row.asset.purchaseCost,
@@ -361,7 +382,7 @@ export default function Assets() {
         <div className="flex flex-wrap items-center gap-2 border-b border-line/70 p-3 md:p-4">
           <div className="relative min-w-[180px] flex-1 md:max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute" />
-            <input className="input pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search asset number or name" aria-label="Search fixed assets" />
+            <input className="input pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search number, name, category or branch" aria-label="Search fixed assets by number, name, category, branch or description" />
           </div>
           <GlassSelect className="input w-full sm:w-auto" value={branchFilter} onChange={setBranchFilter} ariaLabel="Asset branch" options={[{ value: "all", label: "All branches" }, ...branches.map((branch) => ({ value: branch.id, label: branch.name }))]} />
           <GlassSelect className="input w-full sm:w-auto" value={category} onChange={setCategory} ariaLabel="Asset category" options={[{ value: "all", label: "All categories" }, ...categories.map((value) => ({ value, label: value }))]} />

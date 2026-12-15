@@ -113,6 +113,10 @@ export type Item = {
   canPurchase?: boolean | null;
   canSell?: boolean | null;
   posVisible?: boolean | null;
+  /** Deactivated items are hidden from transactional pickers (POS, PO,
+   *  quotes/invoices, BOM materials, reorders) but keep their row, stock and
+   *  history. Undefined on legacy rows means active. */
+  active?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -236,6 +240,8 @@ export type Permission =
   | "finance.bank.manage"
   | "finance.bank.delete"
   | "finance.bank.reconcile"
+  | "finance.channels.view"
+  | "finance.momo.view"
   | "finance.pnl.view"
   | "finance.vat.view"
   | "finance.orders.view"
@@ -352,6 +358,8 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "finance.bank.manage", label: "Record & edit bank entries", group: "Finance" },
   { key: "finance.bank.delete", label: "Delete bank entries (superseded by reconciliation)", group: "Finance" },
   { key: "finance.bank.reconcile", label: "Post banking reconciliations", group: "Finance" },
+  { key: "finance.channels.view", label: "View payment channel balances", group: "Finance" },
+  { key: "finance.momo.view", label: "View mobile money statement", group: "Finance" },
   { key: "finance.pnl.view", label: "View profit & loss", group: "Finance" },
   { key: "finance.vat.view", label: "View VAT return workbook", group: "Finance" },
   { key: "finance.orders.view", label: "View standing orders & loans", group: "Finance" },
@@ -536,7 +544,7 @@ export type SaleLine = {
   unitFactor?: number | null;
 };
 
-export type PaymentMethod = "cash" | "card" | "transfer" | "credit" | "partial";
+export type PaymentMethod = "cash" | "card" | "transfer" | "credit" | "partial" | "mobile_money";
 
 export const PAYMENT_METHOD_META: Record<
   PaymentMethod,
@@ -547,6 +555,7 @@ export const PAYMENT_METHOD_META: Record<
   transfer: { label: "Bank transfer", short: "Wire", doc: "receipt", needsCustomer: false },
   credit: { label: "Credit (invoice)", short: "Credit", doc: "invoice", needsCustomer: true },
   partial: { label: "Partial (cash + credit)", short: "Partial", doc: "both", needsCustomer: true },
+  mobile_money: { label: "Mobile Money", short: "MoMo", doc: "receipt", needsCustomer: false },
 };
 
 export type PaymentStatus = "paid" | "partial" | "credit";
@@ -558,6 +567,8 @@ export type SalePayment = {
   saleId: string;
   amount: number;
   paymentMethod: PaymentMethod;
+  /** Attributed payment channel (mobile-money provider), when recorded. */
+  paymentChannelId?: string | null;
   receivedBy?: string | null;
   receivedByName?: string | null;
   notes?: string | null;
@@ -658,11 +669,21 @@ export type PaymentChannel = {
   kind: PaymentChannelKind;
   openingBalance: number;
   active: boolean;
+  /** Phone number responsible for this channel's transactions. For
+   *  MTN Mobile Money / Airtel Money this is the mobile number. */
+  phoneNumber?: string | null;
+  /** MoMo/wallet account number (providers: the wallet's own number). */
+  momoNumber?: string | null;
+  /** MTN MOMO merchant identifier (code `mobile_money` only). */
+  merchantCode?: string | null;
+  /** Registered name(s) the channel's money is registered under. */
+  registeredName?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
 
-export type PaymentChannelBalance = PaymentChannel & { balance: number };
+/** Balance is null when the signed-in user is not cleared to see balances. */
+export type PaymentChannelBalance = PaymentChannel & { balance: number | null };
 
 export type SupplierLedgerEntryType =
   | "purchase"
@@ -748,6 +769,8 @@ export type Expense = {
   amount: number;
   expenseDate: string;
   paymentMethod: PaymentMethod;
+  /** Attributed payment channel (mobile-money provider), when recorded. */
+  paymentChannelId?: string | null;
   vendor?: string | null;
   notes?: string | null;
   createdBy: string | null;
@@ -834,6 +857,8 @@ export type PurchaseOrder = {
   paymentStatus?: "unpaid" | "partial" | "paid" | null;
   paymentMethod?: string | null;
   amountPaid?: number;
+  /** Owning business — payment channels must be read for this business. */
+  businessId?: string | null;
   /** Branch context this PO was raised for (null = all-branches / legacy). */
   branchId?: string | null;
 };
@@ -1650,6 +1675,8 @@ export type ClientInvoicePayment = {
   paymentDate: string;
   amount: number;
   paymentMethod: string;
+  /** Attributed payment channel (mobile-money provider), when recorded. */
+  paymentChannelId?: string | null;
   reference?: string | null;
   receivedBy?: string | null;
   receivedByName?: string | null;

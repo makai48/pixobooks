@@ -4,6 +4,7 @@ import { POLL } from "@/lib/egress";
 import { supabase } from "@/lib/supabase";
 import { currentBusinessId } from "@/lib/tenant";
 import type {
+  PaymentChannel,
   PaymentChannelBalance,
   PaymentChannelKind,
   SupplierBalance,
@@ -16,7 +17,8 @@ type ChannelRow = {
   name: string;
   kind: PaymentChannelKind;
   active: boolean;
-  balance: number;
+  /** Null when the caller is not cleared to see channel balances. */
+  balance: number | null;
 };
 
 function mapChannel(row: ChannelRow): PaymentChannelBalance {
@@ -26,14 +28,16 @@ function mapChannel(row: ChannelRow): PaymentChannelBalance {
     name: row.name,
     kind: row.kind,
     active: row.active,
-    balance: Number(row.balance) || 0,
+    balance: row.balance == null ? null : Number(row.balance) || 0,
     openingBalance: 0,
   };
 }
 
-export function usePaymentChannelBalances() {
+export function usePaymentChannelBalances(businessOverride?: string | null) {
   const active = useActiveBusiness();
-  const businessId = active === "none" ? null : active;
+  const activeBusinessId = active === "none" ? null : active;
+  const businessId =
+    businessOverride !== undefined ? businessOverride : activeBusinessId;
   return useQuery({
     queryKey: ["payment_channel_balances", businessId],
     enabled: !!businessId,
@@ -46,7 +50,96 @@ export function usePaymentChannelBalances() {
       return ((data || []) as ChannelRow[]).map(mapChannel);
     },
     retry: false,
+    // Small, money-critical read: never trust a cached balance in the receipt
+    // sheet. Refetching three channel rows costs almost nothing.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     refetchInterval: POLL.normal,
+  });
+}
+
+export function usePaymentChannels() {
+  const active = useActiveBusiness();
+  const businessId = active === "none" ? null : active;
+  return useQuery({
+    queryKey: ["payment_channels", businessId],
+    enabled: !!businessId,
+    queryFn: async (): Promise<PaymentChannel[]> => {
+      if (!businessId) return [];
+      const run = (cols: string) =>
+        supabase
+          .from("payment_channels")
+          .select(cols)
+          .eq("business_id", businessId)
+          .order("kind")
+          .order("name");
+      let result = await run(
+        "id, business_id, code, name, kind, active, opening_balance, phone_number, momo_number, merchant_code, registered_name, created_at, updated_at",
+      );
+      if (result.error) {
+        // Pre-20261215000006 schema: retry without the identifier columns.
+        result = await run(
+          "id, business_id, code, name, kind, active, opening_balance, phone_number, momo_number, created_at, updated_at",
+        );
+      }
+      if (result.error) throw result.error;
+      const data = (result.data || []) as unknown as Record<string, unknown>[];
+      return data.map((row) => ({
+        id: String(row.id),
+        businessId: row.business_id == null ? null : String(row.business_id),
+        code: String(row.code),
+        name: String(row.name),
+        kind: row.kind as PaymentChannelKind,
+        openingBalance: Number(row.opening_balance) || 0,
+        active: row.active !== false,
+        phoneNumber: (row.phone_number as string | null) ?? null,
+        momoNumber: (row.momo_number as string | null) ?? null,
+        merchantCode: (row.merchant_code as string | null) ?? null,
+        registeredName: (row.registered_name as string | null) ?? null,
+        createdAt: row.created_at ? String(row.created_at) : undefined,
+        updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+      }));
+    },
+    staleTime: 0,
+    refetchInterval: POLL.off,
+  });
+}
+
+export function useUpdateChannelNumbers() {
+  const qc = useQueryClient();
+  const active = useActiveBusiness();
+  const businessId = active === "none" ? null : active;
+  return useMutation({
+    mutationFn: async ({
+      id,
+      phoneNumber,
+      momoNumber,
+      merchantCode,
+      registeredName,
+    }: {
+      id: string;
+      phoneNumber?: string;
+      momoNumber?: string;
+      merchantCode?: string;
+      registeredName?: string;
+    }) => {
+      if (!businessId) throw new Error("Choose a business before saving channel numbers.");
+      const update: Record<string, string | null> = {};
+      if (phoneNumber !== undefined) update.phone_number = phoneNumber.trim() || null;
+      if (momoNumber !== undefined) update.momo_number = momoNumber.trim() || null;
+      if (merchantCode !== undefined) update.merchant_code = merchantCode.trim() || null;
+      if (registeredName !== undefined) update.registered_name = registeredName.trim() || null;
+      if (!Object.keys(update).length) return;
+      const { error } = await supabase
+        .from("payment_channels")
+        .update(update)
+        .eq("id", id)
+        .eq("business_id", businessId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["payment_channels"] });
+    },
   });
 }
 
@@ -93,46 +186,90 @@ export function useSettleSupplierPayment() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["supplier_balances"] });
       void qc.invalidateQueries({ queryKey: ["payment_channel_balances"] });
+      void qc.invalidateQueries({ queryKey: ["supplier_ledger_entries"] });
+      // A cash settlement leaves the till, so the live balancing figures move too.
+      void qc.invalidateQueries({ queryKey: ["live_opening_balance"] });
     },
   });
 }
 
-export function useSupplierLedgerEntries(supplierId?: string) {
+function mapSupplierLedgerRow(row: Record<string, unknown>): SupplierLedgerEntry {
+  return {
+    id: String(row.id),
+    businessId: row.business_id == null ? null : String(row.business_id),
+    supplierId: row.supplier_id == null ? null : String(row.supplier_id),
+    supplierName: String(row.supplier_name || "Supplier"),
+    entryType: row.entry_type as SupplierLedgerEntry["entryType"],
+    purchaseOrderId:
+      row.purchase_order_id == null ? null : String(row.purchase_order_id),
+    reference: row.reference == null ? null : String(row.reference),
+    description: row.description == null ? null : String(row.description),
+    amount: Number(row.amount) || 0,
+    dueDate: row.due_date == null ? null : String(row.due_date),
+    paymentChannel:
+      row.payment_channel == null ? null : String(row.payment_channel),
+    actorId: row.actor_id == null ? null : String(row.actor_id),
+    actorName: row.actor_name == null ? null : String(row.actor_name),
+    createdAt: String(row.created_at || ""),
+  };
+}
+
+export function useSupplierLedgerEntries(
+  supplierId?: string,
+  range?: { from: string; to: string },
+) {
   const active = useActiveBusiness();
   const businessId = active === "none" ? null : active;
   return useQuery({
-    queryKey: ["supplier_ledger_entries", businessId, supplierId || "all"],
+    queryKey: [
+      "supplier_ledger_entries",
+      businessId,
+      supplierId || "all",
+      range?.from || "",
+      range?.to || "",
+    ],
     enabled: !!businessId,
     queryFn: async (): Promise<SupplierLedgerEntry[]> => {
+      const COLS =
+        "id,business_id,supplier_id,supplier_name,entry_type,purchase_order_id,reference,description,amount,due_date,payment_channel,actor_id,actor_name,created_at";
+      if (range) {
+        // Period-scoped statements must not silently truncate at an
+        // all-history limit: fetch the wide UTC window that covers the
+        // business-local period and page through it completely (the
+        // caller filters by local date).
+        const start = new Date(`${range.from}T00:00:00.000Z`);
+        start.setUTCDate(start.getUTCDate() - 2);
+        const end = new Date(`${range.to}T00:00:00.000Z`);
+        end.setUTCDate(end.getUTCDate() + 3);
+        const rows: Record<string, unknown>[] = [];
+        for (let from = 0; from < 500_000; from += 1000) {
+          let q = supabase
+            .from("supplier_ledger_entries")
+            .select(COLS)
+            .gte("created_at", start.toISOString())
+            .lt("created_at", end.toISOString())
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, from + 999);
+          if (businessId) q = q.eq("business_id", businessId);
+          if (supplierId) q = q.eq("supplier_id", supplierId);
+          const { data, error } = await q;
+          if (error) throw error;
+          rows.push(...((data || []) as Record<string, unknown>[]));
+          if (!data || data.length < 1000) break;
+        }
+        return rows.map(mapSupplierLedgerRow);
+      }
       let query = supabase
         .from("supplier_ledger_entries")
-        .select(
-          "id,business_id,supplier_id,supplier_name,entry_type,purchase_order_id,reference,description,amount,due_date,payment_channel,actor_id,actor_name,created_at",
-        )
+        .select(COLS)
         .order("created_at", { ascending: false })
         .limit(500);
       if (businessId) query = query.eq("business_id", businessId);
       if (supplierId) query = query.eq("supplier_id", supplierId);
       const { data, error } = await query;
       if (error) throw error;
-      return (data || []).map((row: Record<string, unknown>) => ({
-        id: String(row.id),
-        businessId: row.business_id == null ? null : String(row.business_id),
-        supplierId: row.supplier_id == null ? null : String(row.supplier_id),
-        supplierName: String(row.supplier_name || "Supplier"),
-        entryType: row.entry_type as SupplierLedgerEntry["entryType"],
-        purchaseOrderId:
-          row.purchase_order_id == null ? null : String(row.purchase_order_id),
-        reference: row.reference == null ? null : String(row.reference),
-        description: row.description == null ? null : String(row.description),
-        amount: Number(row.amount) || 0,
-        dueDate: row.due_date == null ? null : String(row.due_date),
-        paymentChannel:
-          row.payment_channel == null ? null : String(row.payment_channel),
-        actorId: row.actor_id == null ? null : String(row.actor_id),
-        actorName: row.actor_name == null ? null : String(row.actor_name),
-        createdAt: String(row.created_at || ""),
-      }));
+      return (data || []).map((row) => mapSupplierLedgerRow(row as Record<string, unknown>));
     },
     refetchInterval: POLL.off,
   });

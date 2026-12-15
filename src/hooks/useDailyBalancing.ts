@@ -13,6 +13,8 @@ import {
   type CashExpenseRow,
   type CashPaymentRow,
   type CashSaleRow,
+  type CashSupplierPaymentRow,
+  type CashClientReceiptRow,
 } from "@/lib/cashLedger";
 
 /** Look up a single day's balancing record (audit snapshot + display). */
@@ -183,6 +185,8 @@ async function fetchCashRows(
   sales: CashSaleRow[];
   expenses: CashExpenseRow[];
   deposits: CashDepositRow[];
+  supplierPayments: CashSupplierPaymentRow[];
+  clientReceipts: CashClientReceiptRow[];
 }> {
   // Include two extra UTC days so local-midnight boundaries are never
   // clipped. `buildCashLedger` ignores anything beyond `throughDate`.
@@ -190,7 +194,7 @@ async function fetchCashRows(
   upper.setUTCDate(upper.getUTCDate() + 2);
   const upperIso = upper.toISOString();
 
-  const [payments, sales, expenses, deposits] = await Promise.all([
+  const [payments, sales, expenses, deposits, supplierPayments, clientReceipts] = await Promise.all([
     fetchPages<CashPaymentRow>((from, to) => {
       let q = supabase
         .from("sale_payments")
@@ -234,9 +238,38 @@ async function fetchCashRows(
       if (businessId) q = q.eq("business_id", businessId);
       return q.range(from, to);
     }),
+    // Cash paid to suppliers on PO settlement: it leaves the till on the
+    // payment date but never became an expense row, so the till ledger
+    // must read it from the supplier ledger (signed negative amounts).
+    fetchPages<CashSupplierPaymentRow>((from, to) => {
+      let q = supabase
+        .from("supplier_ledger_entries")
+        .select("id, amount, payment_channel, entry_type, created_at")
+        .eq("entry_type", "payment")
+        .eq("payment_channel", "cash")
+        .lt("created_at", upperIso)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true });
+      if (businessId) q = q.eq("business_id", businessId);
+      return q.range(from, to);
+    }),
+    // Client-invoice receipts paid in cash: till money that never became
+    // a sale_payment, dated by payment_date.
+    fetchPages<CashClientReceiptRow>((from, to) => {
+      let q = supabase
+        .from("client_invoice_payments")
+        .select("id, amount, payment_method, payment_date, cancelled")
+        .eq("payment_method", "cash")
+        .eq("cancelled", false)
+        .lte("payment_date", throughDate)
+        .order("payment_date", { ascending: true })
+        .order("id", { ascending: true });
+      if (businessId) q = q.eq("business_id", businessId);
+      return q.range(from, to);
+    }),
   ]);
 
-  return { payments, sales, expenses, deposits };
+  return { payments, sales, expenses, deposits, supplierPayments, clientReceipts };
 }
 
 export type LiveOpeningBalance = {

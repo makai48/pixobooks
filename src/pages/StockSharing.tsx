@@ -106,10 +106,17 @@ export default function StockSharing() {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const stockItems = useMemo(
-    () => items.filter((item) => tracksStock(item)),
-    [items],
-  );
+  const stockItems = useMemo(() => {
+    // Deactivated items leave the picker, except ones an existing mapping
+    // still references - that mapping must stay editable/deactivatable.
+    const referenced = new Set(
+      mappings.flatMap((m) => [m.sourceItemId, m.destinationItemId]),
+    );
+    return items.filter(
+      (item) =>
+        tracksStock(item) && (item.active !== false || referenced.has(item.id)),
+    );
+  }, [items, mappings]);
   const itemById = useMemo(
     () => new Map(items.map((item) => [item.id, item])),
     [items],

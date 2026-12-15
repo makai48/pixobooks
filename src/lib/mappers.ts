@@ -100,6 +100,8 @@ export function mapItem(r: DbRow): Item {
     canPurchase: r.can_purchase ?? null,
     canSell: r.can_sell ?? null,
     posVisible: r.pos_visible ?? null,
+    // Missing column (pre-migration database) reads as active.
+    active: r.is_active !== false,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -197,6 +199,7 @@ export function mapSalePayment(r: DbRow): SalePayment {
     saleId: r.sale_id,
     amount: n(r.amount),
     paymentMethod: r.payment_method,
+    paymentChannelId: r.payment_channel_id || null,
     receivedBy: r.received_by,
     receivedByName: personLabel(r.received_by_name, r.received_by),
     notes: r.notes,
@@ -227,6 +230,7 @@ export function mapExpense(r: DbRow): Expense {
     amount: n(r.amount),
     expenseDate: r.expense_date,
     paymentMethod: r.payment_method,
+    paymentChannelId: r.payment_channel_id || null,
     vendor: r.vendor,
     notes: r.notes,
     createdBy: r.created_by,
@@ -285,6 +289,7 @@ export function mapPO(r: DbRow): PurchaseOrder {
         : null,
     paymentMethod: r.payment_method || null,
     amountPaid: n(r.amount_paid),
+    businessId: r.business_id || null,
     branchId: r.branch_id || null,
   };
 }
@@ -850,6 +855,7 @@ export function mapClientInvoicePayment(r: DbRow): ClientInvoicePayment {
     paymentDate: r.payment_date,
     amount: n(r.amount),
     paymentMethod: r.payment_method || "cash",
+    paymentChannelId: r.payment_channel_id || null,
     reference: r.reference,
     receivedBy: r.received_by,
     receivedByName: r.received_by_name,

@@ -22,7 +22,7 @@ export function usePurchaseOrders() {
         let q = supabase
           .from("purchase_orders")
           .select(
-            "id,number,vendor,lines,subtotal,tax,total,status,expected_date,notes,created_by,created_by_name,created_at,updated_at,received_at,received_by,received_by_name,payment_status,payment_method,amount_paid,branch_id",
+            "id,business_id,number,vendor,lines,subtotal,tax,total,status,expected_date,notes,created_by,created_by_name,created_at,updated_at,received_at,received_by,received_by_name,payment_status,payment_method,amount_paid,branch_id",
           )
           .order("created_at", { ascending: false })
           .range(offset, offset + 999);
@@ -301,6 +301,12 @@ export function useReceivePO() {
       qc.invalidateQueries({ queryKey: ["purchase_orders"] });
       qc.invalidateQueries({ queryKey: ["items"] });
       qc.invalidateQueries({ queryKey: ["stock_movements"] });
+      // The settlement also moved channel money and the supplier ledger;
+      // without this the balances stay stale until the next poll/focus.
+      qc.invalidateQueries({ queryKey: ["payment_channel_balances"] });
+      qc.invalidateQueries({ queryKey: ["supplier_balances"] });
+      qc.invalidateQueries({ queryKey: ["supplier_ledger_entries"] });
+      qc.invalidateQueries({ queryKey: ["live_opening_balance"] });
     },
   });
 }

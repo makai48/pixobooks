@@ -29,6 +29,7 @@ import { cn, formatCurrency, formatDate, formatMoney, formatQuantity } from "@/l
 import QueryErrorState from "@/components/common/QueryErrorState";
 import { toErrorMessage } from "@/lib/utils";
 import { reorderVendor, suggestReorders } from "@/lib/reorder";
+import { itemMatchesQuery } from "@/lib/itemSearch";
 
 const STATUS_COLORS: Record<POStatus, string> = {
   draft: "bg-ink/5 text-ink-soft",
@@ -68,21 +69,25 @@ export default function PurchaseOrders() {
   const reorders = useMemo(() => suggestReorders(items), [items]);
   const reorderCount = reorders.reduce((n, g) => n + g.lines.length, 0);
 
-  const filtered = useMemo(
-    () =>
-      pos.filter((p) => {
-        if (status !== "all" && p.status !== status) return false;
-        if (q) {
-          const query = q.toLowerCase();
-          return (
-            p.number.toLowerCase().includes(query) ||
-            p.vendor.toLowerCase().includes(query)
-          );
-        }
+  const filtered = useMemo(() => {
+    const itemsById = new Map(items.map((i) => [i.id, i]));
+    return pos.filter((p) => {
+      if (status !== "all" && p.status !== status) return false;
+      if (!q.trim()) return true;
+      const query = q.toLowerCase();
+      if (
+        p.number.toLowerCase().includes(query) ||
+        p.vendor.toLowerCase().includes(query)
+      ) {
         return true;
-      }),
-    [pos, q, status]
-  );
+      }
+      // A specific item finds every PO that ordered it: the line's snapshot
+      // name plus the item's current name/SKU/barcode.
+      return p.lines.some((l) =>
+        itemMatchesQuery(itemsById.get(l.materialId), q, l.name)
+      );
+    });
+  }, [pos, q, status, items]);
 
   const summary = useMemo(() => {
     const active = pos.filter((p) => ["draft", "ordered"].includes(p.status));
@@ -161,8 +166,8 @@ export default function PurchaseOrders() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search PO number or vendor"
-            aria-label="Search purchase orders"
+            placeholder="Search PO number, vendor or item"
+            aria-label="Search purchase orders by number, vendor or item"
             className="input input-sm pl-7 md:pl-9"
           />
         </div>

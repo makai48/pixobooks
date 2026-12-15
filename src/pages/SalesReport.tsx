@@ -25,6 +25,8 @@ import {
   useSalePayments,
   useAddSalePayment,
 } from "@/hooks/useSales";
+import { usePaymentChannels } from "@/hooks/useSupplierPayments";
+import { mobileMoneySelectOptions } from "@/lib/paymentChannels";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useEmployees } from "@/hooks/useEmployees";
 import { useAuth } from "@/hooks/useAuth";
@@ -508,6 +510,7 @@ export default function SalesReport() {
               { value: "cash", label: "Cash" },
               { value: "card", label: "Card" },
               { value: "transfer", label: "Wire" },
+              { value: "mobile_money", label: "Mobile Money" },
               { value: "credit", label: "Credit" },
               { value: "partial", label: "Partial" },
             ]}
@@ -680,6 +683,8 @@ function TransactionRow({
       ? "Cash"
       : sale.paymentMethod === "card"
       ? "Card"
+      : sale.paymentMethod === "mobile_money"
+      ? "MoMo"
       : sale.paymentMethod === "credit"
       ? "Credit"
       : "Partial";
@@ -833,6 +838,8 @@ function TransactionViewer({
   const [addOpen, setAddOpen] = useState(false);
   const [payAmount, setPayAmount] = useState(sale.amountDue);
   const [payMethod, setPayMethod] = useState<PaymentMethod>("cash");
+  const [payChannelId, setPayChannelId] = useState("");
+  const { data: paymentChannels = [] } = usePaymentChannels();
 
   const collect = async () => {
     if (payAmount <= 0) return toast.error("Amount must be > 0");
@@ -841,6 +848,7 @@ function TransactionViewer({
         saleId: sale.id,
         amount: payAmount,
         paymentMethod: payMethod,
+        paymentChannelId: payMethod === "mobile_money" ? payChannelId || null : null,
         receivedBy: cashier.id,
         receivedByName: cashier.name,
         idempotencyKey:
@@ -931,6 +939,7 @@ function TransactionViewer({
                     { value: "cash", label: "Cash" },
                     { value: "card", label: "Card" },
                     { value: "transfer", label: "Wire" },
+                    { value: "mobile_money", label: "Mobile Money" },
                   ]}
                   className="input select-glass h-10"
                 />
@@ -945,6 +954,15 @@ function TransactionViewer({
                   className="input h-10 flex-1 text-right num text-ink border-line"
                 />
               </div>
+              {payMethod === "mobile_money" && (
+                <GlassSelect
+                  value={payChannelId}
+                  onChange={setPayChannelId}
+                  ariaLabel="Mobile money channel"
+                  options={mobileMoneySelectOptions(paymentChannels)}
+                  className="input select-glass h-10 w-full"
+                />
+              )}
               <div className="flex gap-2">
                 <button onClick={() => setAddOpen(false)} className="btn btn-outline flex-1 !text-ink !border-line">Cancel</button>
                 <button onClick={collect} disabled={addPayment.isPending} className="btn btn-primary flex-1">

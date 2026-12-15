@@ -35,6 +35,11 @@ type Props = {
 
 type FormState = {
   productCategory: ProductCategory;
+  /** Stock behaviour, chosen explicitly (see Product Type below). Kits are
+   *  forced to "product" and services ignore it, both enforced on select. */
+  itemType: ItemType;
+  /** Unchecked deactivates: hidden from pickers, history kept. */
+  active: boolean;
   posVisible: boolean;
   canSell: boolean;
   canPurchase: boolean;
@@ -102,6 +107,13 @@ const CATEGORY_COPY: Record<
   },
 };
 
+const TYPE_COPY: Record<ItemType, { title: string; desc: string }> = {
+  material: { title: "Raw Material", desc: "Used in BOMs, not sold" },
+  product: { title: "Product", desc: "Made from BOM components" },
+  ready: { title: "Ready Item", desc: "Bought and resold as-is" },
+  intermediate: { title: "Intermediate", desc: "Both used in BOMs and sold" },
+};
+
 const BOM_ALERT =
   "Please fill in all parameters for the current component before adding another line.";
 
@@ -144,6 +156,8 @@ function makeForm(
   if (!source) {
     return {
       productCategory: "goods",
+      itemType: "ready",
+      active: true,
       posVisible: true,
       canSell: true,
       canPurchase: true,
@@ -175,6 +189,9 @@ function makeForm(
 
   return {
     productCategory: category,
+    itemType:
+      source.itemType || (source.isMaterial ? "material" : "product"),
+    active: source.active !== false,
     posVisible: source.posVisible !== false,
     canSell: source.canSell !== false,
     canPurchase: category === "goods" ? source.canPurchase !== false : false,
@@ -373,22 +390,39 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
           (i.itemType === "material" || i.itemType === "intermediate") &&
           // A service holds no stock, so it can never be a BOM component.
           i.productCategory !== "service" &&
+          // Deactivated materials are not offered for new lines...
+          i.active !== false &&
           i.id !== item?.id
       ),
     [items, item?.id]
   );
 
-  const materialOptions = useMemo(
-    () =>
-      materials.map((m) => ({
-        value: m.id,
-        label: `${m.name} · ${ITEM_TYPE_META[m.itemType].short} · ${formatCurrency(
-          m.cost,
-          currency
-        )}/${m.baseUnit}`,
-      })),
-    [materials, currency]
-  );
+  const materialOptions = useMemo(() => {
+    const options = materials.map((m) => ({
+      value: m.id,
+      label: `${m.name} · ${ITEM_TYPE_META[m.itemType].short} · ${formatCurrency(
+        m.cost,
+        currency
+      )}/${m.baseUnit}`,
+    }));
+    // ...but a component already on this BOM stays selectable so its line
+    // keeps rendering (and can be kept or removed deliberately).
+    const offered = new Set(options.map((o) => o.value));
+    for (const row of bomRows) {
+      if (!row.materialId || offered.has(row.materialId)) continue;
+      const mat = items.find((i) => i.id === row.materialId);
+      if (mat) {
+        options.push({
+          value: mat.id,
+          label: `${mat.name} · ${ITEM_TYPE_META[mat.itemType].short} · Inactive`,
+        });
+      }
+    }
+    return options;
+    // bomRows is read for the referenced ids only; lines themselves are
+    // state owned by the BOM editors below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [materials, currency, items, bomRows.map((r) => r.materialId).join(",")]);
 
   const bomCost = useMemo(
     () =>
@@ -485,23 +519,38 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
     pulse(bomSummaryRef.current);
   }, [bomCost]);
 
-  const inferItemType = (): ItemType => {
-    if (form.productCategory === "kit") return "product";
-    if (form.productCategory === "goods" && !form.canSell) return "material";
-    return "ready";
-  };
-
-  const effectiveItemType: ItemType = source
-    ? source.itemType || (source.isMaterial ? "material" : "product")
-    : inferItemType();
+  // The type is chosen in the form (previously frozen from the saved row,
+  // so an existing item's stock behaviour could never be corrected). Kits
+  // stay "product" (BOM-assembled), whatever the selector held.
+  const effectiveItemType: ItemType =
+    form.productCategory === "kit" ? "product" : form.itemType;
 
   const selectCategory = (cat: ProductCategory) => {
     setForm((f) => ({
       ...f,
       productCategory: cat,
       canPurchase: cat === "goods" ? true : false,
+      itemType:
+        cat === "kit"
+          ? "product"
+          : cat === "service"
+            ? "ready"
+            : f.productCategory === "service"
+              ? "ready"
+              : f.itemType,
     }));
     setBomAlert(false);
+  };
+
+  /** Choosing a type also sets the matching sell channel: a raw material
+   *  cannot be sold, and a sellable type turned off by an earlier material
+   *  pick becomes sellable again. Channel checkboxes stay editable after. */
+  const selectItemType = (t: ItemType) => {
+    setForm((f) => ({
+      ...f,
+      itemType: t,
+      canSell: ITEM_TYPE_META[t].sellable,
+    }));
   };
 
   const isInvalid = (key: string, field: "material" | "qty" | "unit" | "vendor") =>
@@ -715,7 +764,13 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                 vendorId: r.vendorId || null,
                 vendorName: r.vendorName.trim() || null,
               }))
-            : source?.bom || null,
+            : effectiveItemType === "product"
+              ? // A goods product keeps the BOM it was built with, in the
+                // same way it always has; converting away from Product
+                // drops it, since a resold/material item has nothing to
+                // assemble from and a stale BOM would consume components.
+                source?.bom || null
+              : null,
         isMaterial:
           effectiveItemType === "material" || effectiveItemType === "intermediate",
         itemType: effectiveItemType,
@@ -723,6 +778,9 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
         canPurchase: isGoods ? form.canPurchase : false,
         canSell: form.canSell,
         posVisible: form.posVisible,
+        // A clone is a new item: it always starts active, even when the
+        // source was deactivated.
+        active: cloneFrom ? true : form.active,
         imageUrl: form.imageUrl.trim() || null,
         suppliers: source?.suppliers || [],
         emoji: source?.emoji || null,
@@ -884,6 +942,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
           canPurchase: orig.canPurchase !== false,
           canSell: orig.canSell !== false,
           posVisible: orig.posVisible !== false,
+          active: orig.active !== false,
           imageUrl: orig.imageUrl || null,
           suppliers: orig.suppliers || [],
           emoji: orig.emoji || null,
@@ -1024,6 +1083,59 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                   );
                 })}
               </div>
+
+              {/* Product Type: the stock behaviour. Editable on existing
+                  items too - this used to be frozen from the saved row. */}
+              <div style={{ marginTop: 14 }}>
+                <div className="section-header">
+                  <span className="section-title">Product Type</span>
+                  <span className="section-subtext">
+                    {isKit
+                      ? "Kits assemble from their BOM"
+                      : isService
+                        ? "Services carry no stock"
+                        : "Can it be sold, used in a BOM, or both?"}
+                  </span>
+                </div>
+                <div
+                  aria-label="Product type"
+                  className="category-selector type-selector"
+                  role="radiogroup"
+                >
+                  {(Object.keys(TYPE_COPY) as ItemType[]).map((t) => {
+                    const option = TYPE_COPY[t];
+                    const locked = isKit || isService;
+                    return (
+                      <button
+                        key={t}
+                        aria-checked={effectiveItemType === t}
+                        className={cn(
+                          "btn-option",
+                          effectiveItemType === t && "selected"
+                        )}
+                        data-item-type={t}
+                        disabled={locked}
+                        onClick={() => selectItemType(t)}
+                        role="radio"
+                        type="button"
+                      >
+                        <span className="opt-title">{option.title}</span>
+                        <span className="opt-desc">{option.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {isKit && (
+                  <p style={{ fontSize: 11, color: "var(--ios-secondary-label)", marginTop: 6 }}>
+                    Kits are always Products, assembled from the BOM below.
+                  </p>
+                )}
+                {isService && (
+                  <p style={{ fontSize: 11, color: "var(--ios-secondary-label)", marginTop: 6 }}>
+                    Services don't track stock, so the type does not apply.
+                  </p>
+                )}
+              </div>
             </section>
 
             {/* 2. Active Channels */}
@@ -1079,7 +1191,27 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                     Inactive
                   </span>
                 </label>
+                <label className="custom-check" id="channelActiveWrap" style={channelWrapStyle}>
+                  <input
+                    checked={form.active}
+                    id="chanActive"
+                    onChange={(e) => update({ active: e.target.checked })}
+                    style={{ margin: 0, flexShrink: 0 }}
+                    type="checkbox"
+                  />
+                  <span style={channelLabelStyle}>Active item</span>
+                </label>
               </div>
+              {!form.active && (
+                <p style={{ fontSize: 11, color: "var(--ios-secondary-label)", marginTop: 6 }}>
+                  Inactive items are hidden from the POS, purchase orders,
+                  quotes/invoices and picking lists. Stock and history stay
+                  intact
+                  {item && (source?.stock ?? 0) > 0
+                    ? ` — this item still holds ${source?.stock} ${source?.baseUnit}.`
+                    : "."}
+                </p>
+              )}
             </section>
 
             {/* 3. Item Identification */}

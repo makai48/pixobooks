@@ -364,7 +364,11 @@ export default function SupplierModal({
                         ariaLabel="Item"
                         options={[
                           { value: "", label: "Custom / not tracked" },
-                          ...items.map((it) => ({ value: it.id, label: it.name })),
+                          // Deactivated items are not offered for new lines;
+                          // a line already carrying one keeps it selectable.
+                          ...items
+                            .filter((it) => it.active !== false || it.id === line.itemId)
+                            .map((it) => ({ value: it.id, label: it.name })),
                         ]}
                         className="input select-glass"
                       />

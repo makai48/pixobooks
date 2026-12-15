@@ -62,6 +62,27 @@ export async function requireWriteSession(
  * is an administrator task, and a row-level-security refusal is reported with
  * its real detail.
  */
+/**
+ * The `items.is_active` column ships in its own migration
+ * (20261215000008). Until it is applied - or while PostgREST's schema
+ * cache still predates it - reads fall back to "every item active" but a
+ * deactivate/reactivate write fails with PGRST204 ("Could not find the
+ * 'is_active' column of 'items' in the schema cache"). That is an
+ * administrator task, not a user error, so it gets actionable copy
+ * instead of the raw PostgREST text.
+ */
+export const ITEM_ACTIVE_FLAG_MISSING_MESSAGE =
+  "The items.is_active column is missing from the deployed database. Apply migration 20261215000008_item_active_flag.sql in the SQL editor (its verdict row must print column_present = true), then reload the app. Until then items stay active and cannot be deactivated.";
+
+export function isMissingActiveFlagError(error: unknown): boolean {
+  const e = error as ErrorLike | null;
+  if (!e) return false;
+  const text = errorText(error);
+  if (!text.includes("is_active")) return false;
+  if (e.code === "PGRST204" || e.code === "42703") return true;
+  return /could not find|does not exist|schema cache/i.test(text);
+}
+
 export function explainWriteError(
   error: unknown,
   opts: { resource: string; action?: string; sessionMessage?: string },
