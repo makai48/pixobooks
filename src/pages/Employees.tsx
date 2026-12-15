@@ -2045,7 +2045,9 @@ function AttendanceTab({ employee }: { employee: Employee }) {
     let next: AttendanceStatus;
     if (!currentStatus) next = "present";
     else { const idx = order.indexOf(currentStatus); next = order[(idx + 1) % order.length]; }
-    const iso = currentDate.toISOString().slice(0, 10);
+    // The calendar cells are local midnights, so the stored day must be the
+    // local date too: toISOString() would mark the previous day east of UTC.
+    const iso = localISODate(currentDate);
     upsert.mutate(
       { employeeId: employee.id, employeeName: employee.name, date: iso, status: next },
       { onError: (e) => toast.error(toErrorMessage(e, "Failed")) }

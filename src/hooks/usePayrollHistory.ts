@@ -13,7 +13,8 @@ export type PayrollEntry = Expense & {
  * "Salary — [Employee Name] — [Month YYYY]" allowing us to extract both.
  */
 export function usePayrollHistory() {
-  const { data: expenses = [], isLoading, isError, error, refetch } = useExpenses();
+  // Payroll history only reads salary rows, so only those are downloaded.
+  const { data: expenses = [], isLoading, isError, error, refetch } = useExpenses({ category: "Salary" });
   const entries = useMemo<PayrollEntry[]>(() => {
     return expenses
       .filter((e) => (e.category || "").toLowerCase() === "salary")

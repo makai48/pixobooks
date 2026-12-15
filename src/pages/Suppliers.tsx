@@ -18,7 +18,7 @@ import { useAuth } from "@/hooks/useAuth";
 import SupplierModal from "@/components/features/suppliers/SupplierModal";
 import StatCard from "@/components/ui/StatCard";
 import type { SupplierRecord } from "@/types";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, toErrorMessage } from "@/lib/utils";
 import QueryErrorState from "@/components/common/QueryErrorState";
 
 export default function Suppliers() {
@@ -187,6 +187,7 @@ export default function Suppliers() {
                         confirm(`Delete "${s.name}"?`) &&
                         del.mutate(s.id, {
                           onSuccess: () => toast.success("Supplier deleted"),
+                          onError: (e) => toast.error(toErrorMessage(e, "Delete failed")),
                         })
                       }
                       className="h-7 w-7 md:h-8 md:w-8 p-0 inline-flex items-center justify-center rounded text-danger hover:bg-danger/10"

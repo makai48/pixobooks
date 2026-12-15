@@ -80,4 +80,33 @@ describe("GlassSelect type-to-search", () => {
     expect(screen.queryByPlaceholderText("Type to search...")).toBeNull();
     expect(screen.getByRole("option", { name: "Wire" })).toBeTruthy();
   });
+
+  it("reads empty when the value is absent instead of showing the first option", () => {
+    render(
+      <GlassSelect
+        value=""
+        onChange={() => {}}
+        ariaLabel="Client"
+        options={MANY.map((label) => ({ value: label, label }))}
+      />
+    );
+    const trigger = screen.getByRole("button", { name: "Client" });
+    expect(trigger.textContent).toContain("—");
+    expect(trigger.textContent).not.toContain("All clients");
+  });
+
+  it("shows selectedLabel for a temporary value outside the options", () => {
+    render(
+      <GlassSelect
+        value="temp"
+        selectedLabel="Temporary"
+        onChange={() => {}}
+        ariaLabel="Method"
+        options={FEW.map((label) => ({ value: label.toLowerCase(), label }))}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Method" }).textContent).toContain(
+      "Temporary"
+    );
+  });
 });

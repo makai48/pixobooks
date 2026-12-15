@@ -252,27 +252,68 @@ export default function Register() {
       if (hadNoAdmin) {
         // Belt-and-braces: the signup trigger already bootstrapped the shop
         // from metadata; confirm the full form values as the new admin.
-        await supabase
-          .from("shop_settings")
-          .update({
-            shop_name: businessName.trim(),
-            currency,
-            country: countryByIso2(countryIso)?.name || countryIso,
-            timezone,
-            business_type: businessType,
-            digit_grouping: grouping,
-            decimal_places: decimalPlaces,
-            thousand_separator: separator.thousand,
-            decimal_separator: separator.decimal,
-            date_format: dateFormat,
-            mobile: formatPhone(mobileDial, mobileNumber),
-            office_phone: officeNumber ? formatPhone(officeDial, officeNumber) : "",
-            whatsapp: waNumber ? formatPhone(waDial, waNumber) : "",
-            terms_version: TERMS_VERSION,
-            privacy_version: PRIVACY_VERSION,
-          })
-          .eq("id", "main");
-        toast.success("Shop created — welcome, admin");
+        // Multi-business workspaces key the row by business id (the legacy
+        // "main" row only exists on old installs), so resolve the business
+        // just created (newest) instead of assuming an id - and never claim
+        // success on a failed write.
+        // Settings failures are contained here: the account and shop already
+        // exist, so the user must still reach the app and finish in Settings.
+        try {
+          const { data: newestBusiness, error: businessError } = await supabase
+            .from("businesses")
+            .select("id")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (businessError) throw businessError;
+          const businessId = newestBusiness?.id ?? null;
+          const { data: settingsRow, error: rowError } = businessId
+            ? await supabase
+                .from("shop_settings")
+                .select("id")
+                .eq("business_id", businessId)
+                .limit(1)
+                .maybeSingle()
+            : await supabase
+                .from("shop_settings")
+                .select("id")
+                .eq("id", "main")
+                .maybeSingle();
+          if (rowError) throw rowError;
+          if (!settingsRow?.id) {
+            throw new Error("its settings row was not found");
+          }
+          const { data: updated, error: settingsError } = await supabase
+            .from("shop_settings")
+            .update({
+              shop_name: businessName.trim(),
+              currency,
+              country: countryByIso2(countryIso)?.name || countryIso,
+              timezone,
+              business_type: businessType,
+              digit_grouping: grouping,
+              decimal_places: decimalPlaces,
+              thousand_separator: separator.thousand,
+              decimal_separator: separator.decimal,
+              date_format: dateFormat,
+              mobile: formatPhone(mobileDial, mobileNumber),
+              office_phone: officeNumber ? formatPhone(officeDial, officeNumber) : "",
+              whatsapp: waNumber ? formatPhone(waDial, waNumber) : "",
+              terms_version: TERMS_VERSION,
+              privacy_version: PRIVACY_VERSION,
+            })
+            .eq("id", settingsRow.id)
+            .select("id");
+          if (settingsError) throw settingsError;
+          if (!updated?.length) {
+            throw new Error("its settings could not be saved");
+          }
+          toast.success("Shop created — welcome, admin");
+        } catch (settingsErr) {
+          toast.error(
+            `Shop created, but ${toErrorMessage(settingsErr, "its settings could not be saved")}. Finish setup in Settings.`
+          );
+        }
       } else {
         toast.success("Account created — waiting for admin approval");
       }

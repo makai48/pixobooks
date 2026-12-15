@@ -36,7 +36,6 @@ type Tab = "expenses" | "drawings";
 
 export default function Expenses() {
   const { can } = useAuth();
-  const { data: expenses = [], isLoading, isError, error, refetch } = useExpenses();
   const { data: settings } = useShopSettings();
   const del = useDeleteExpense();
 
@@ -46,6 +45,9 @@ export default function Expenses() {
   // Reports default to Today per new policy.
   const [from, setFrom] = useState(todayISO());
   const [to, setTo] = useState(todayISO());
+  // Fetch only the selected period; the filter is the query, not a slice of
+  // the whole ledger.
+  const { data: expenses = [], isLoading, isError, error, refetch } = useExpenses({ from, to });
   const [modalOpen, setModalOpen] = useState(false);
   const [edit, setEdit] = useState<Expense | null>(null);
   const [preselectDrawing, setPreselectDrawing] = useState(false);

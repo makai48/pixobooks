@@ -103,7 +103,7 @@ export default function Dashboard() {
     sharingConfig?.enabled === false ? [] : sharingMappings;
   const { data: customers = [], isSuccess: customersLoaded } = useCustomers();
   const { data: settings } = useShopSettings();
-  const { data: heldTickets = [] } = useHeldTickets();
+  const { data: heldTickets = [], isSuccess: heldLoaded, isError: heldError } = useHeldTickets();
   const { data: employees = [] } = useEmployees();
   const updateSettings = useUpdateShopSettings();
   const completeSale = useCompleteSale();
@@ -542,8 +542,11 @@ export default function Dashboard() {
   }, [availablePoints, loyaltyRedeem, maxRedeemablePoints]);
 
   const draftRestored = useRef(false);
+  // Set as soon as a held ticket is resumed (from /held). The saved draft must
+  // never overwrite that cart, even when held tickets arrive before items.
+  const resumeHandled = useRef(false);
   useEffect(() => {
-    if (draftRestored.current || itemsLoading) return;
+    if (draftRestored.current || resumeHandled.current || itemsLoading) return;
     draftRestored.current = true;
     if (!initialDraft.lines.length) return;
     const { lines, dropped } = reconcilePosDraftLines(initialDraft.lines, items);
@@ -556,6 +559,34 @@ export default function Dashboard() {
       );
     }
   }, [itemsLoading, items, initialDraft]);
+
+  // Held Tickets stores the chosen ticket in sessionStorage and navigates
+  // here. Consume it once the held list has loaded, then clear it so a reload
+  // cannot replay the resume. Kept after the draft restore (a resumed ticket
+  // wins) and guarded by resumeHandled (the draft restore skips once resumed).
+  useEffect(() => {
+    if (resumeHandled.current) return;
+    const ticketId = sessionStorage.getItem("pixobooks:resume");
+    if (!ticketId) return;
+    if (!heldLoaded) {
+      // A failed load must not leave the key behind to fire on a later mount.
+      if (heldError) {
+        resumeHandled.current = true;
+        sessionStorage.removeItem("pixobooks:resume");
+        toast.error("Held tickets could not be loaded. Open Held Tickets and try again.");
+      }
+      return;
+    }
+    resumeHandled.current = true;
+    sessionStorage.removeItem("pixobooks:resume");
+    if (!heldTickets.some((h) => h.id === ticketId)) {
+      toast.error("That held ticket is no longer available.");
+      return;
+    }
+    resume(ticketId);
+    // resume is rebuilt every render; the ref makes this run exactly once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heldLoaded, heldError, heldTickets]);
 
   useEffect(() => {
     savePosDraft(draftStorage, { lines: cart, customerId, orderDiscountPct, orderDiscountAmount, loyaltyRedeem });

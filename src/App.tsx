@@ -34,6 +34,7 @@ const PayrollHistoryPage = lazy(() => import("@/pages/PayrollHistory"));
 const FinancialStatementsPage = lazy(() => import("@/pages/FinancialStatements"));
 const StockTaking = lazy(() => import("@/pages/StockTaking"));
 const StockSharing = lazy(() => import("@/pages/StockSharing"));
+const Assets = lazy(() => import("@/pages/Assets"));
 const ClientBilling = lazy(() => import("@/pages/ClientBilling"));
 const Notifications = lazy(() => import("@/pages/Notifications"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
@@ -114,6 +115,7 @@ export default function App() {
           <Route path="inventory" element={<Lazy><Inventory /></Lazy>} />
           <Route path="stock-taking" element={<Lazy><StockTaking /></Lazy>} />
           <Route path="stock-sharing" element={<Lazy><StockSharing /></Lazy>} />
+          <Route path="assets" element={<Lazy><Assets /></Lazy>} />
           <Route path="purchase-orders" element={<Lazy><PurchaseOrders /></Lazy>} />
           <Route path="purchase-history" element={<Lazy><PurchaseHistory /></Lazy>} />
           <Route path="suppliers" element={<Lazy><Suppliers /></Lazy>} />

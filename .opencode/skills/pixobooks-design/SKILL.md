@@ -280,9 +280,38 @@ Scan every changed surface for these before calling it done. They are defects, n
 - **Scroll without affordance.** An overflowing tab strip or table needs an edge
   fade or a visible scrollbar.
 - **Blank states.** Loading, empty and error states are designed, not one grey line.
+- **Allocation inputs never self-correct while typing.** A payment amount may be
+  invalid, but it must remain visible until the user fixes it. Show the constraint
+  beside the settlement action (available balance, exact receipt total, or
+  supplier credit) instead of clamping the field through `max`; silent clamping
+  makes a real accounting error impossible to diagnose.
 
 Check widths where the component actually renders: the roster is 280px at
 ≥1024px and full-width below it.
+
+## Fixed asset register
+
+- The asset register is an **Operate** surface: accounting clarity beats decoration.
+  Keep the header compact, the valuation date visible, and the four headline facts
+  (purchase cost, current book value, accumulated depreciation, active count) in a
+  restrained metric row.
+- A row must make the audit trail scannable: asset number and name first, then
+  branch, category, in-service date, cost, derived annual rate, current value and
+  lifecycle status. Desktop uses a table; below 1024px use one stacked card per
+  asset, never a page-wide horizontal table.
+- The form asks for the accounting basis explicitly: acquisition date, in-service
+  date, purchase cost, salvage value and useful life. State the straight-line
+  assumption and that the register is a management/book-value estimate rather than
+  a journal-posting screen.
+- Show both depreciation views: **amount per year** for budgeting and **rate per
+  year** for accounting review. The live form preview and register rows use the
+  same derived formula; never show a percentage without its currency amount.
+- Branch and business scope are visible filters, not hidden query state. A long
+  asset name or number truncates deliberately with the full value available in a
+  title/accessible name.
+- Empty, failed and loading states must distinguish “no assets registered” from
+  “no matches” and from a failed fetch. The empty state should offer the primary
+  register action only when the user has `assets.manage`.
 
 ## Rules
 

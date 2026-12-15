@@ -191,6 +191,9 @@ export type Permission =
   | "inventory.units"
   | "inventory.clone"
   | "inventory.bom"
+  // Fixed assets
+  | "assets.view"
+  | "assets.manage"
   // Purchase Orders
   | "po.view"
   | "po.manage"
@@ -287,17 +290,12 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   // permission for the screen it opens.
   { key: "business.manage", label: "Create & switch businesses", group: "Workspace" },
   { key: "branches.manage", label: "Create, switch & delete branches", group: "Workspace" },
-  { key: "settings.branches", label: "Edit branches in Settings", group: "Workspace" },
   { key: "realtime.view", label: "Live updates (realtime sync)", group: "Workspace" },
   { key: "notifications.manage", label: "Manage notification rules & quiet hours", group: "Workspace" },
   // Sales
   { key: "pos.sell", label: "Ring up sales", group: "Sales" },
   { key: "pos.view", label: "View the POS", group: "Sales" },
   { key: "pos.discount", label: "Apply discounts", group: "Sales" },
-  { key: "pos.hold", label: "Hold & resume tickets", group: "Sales" },
-  { key: "pos.refund", label: "Process refunds", group: "Sales" },
-  { key: "pos.void", label: "Void sales from the POS", group: "Sales" },
-  { key: "pos.credit", label: "Accept credit / partial payments", group: "Sales" },
   { key: "pos.hold", label: "Hold & resume tickets", group: "Sales" },
   { key: "pos.refund", label: "Process refunds", group: "Sales" },
   { key: "pos.void", label: "Void sales from the POS", group: "Sales" },
@@ -311,6 +309,8 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "inventory.units", label: "Open the Units manager", group: "Inventory" },
   { key: "inventory.clone", label: "Duplicate items", group: "Inventory" },
   { key: "inventory.bom", label: "Edit bills of materials", group: "Inventory" },
+  { key: "assets.view", label: "View fixed assets", group: "Fixed Assets" },
+  { key: "assets.manage", label: "Register & manage fixed assets", group: "Fixed Assets" },
   // Purchase Orders
   { key: "po.view", label: "View purchase orders", group: "Purchase Orders" },
   { key: "po.manage", label: "Create & edit POs", group: "Purchase Orders" },

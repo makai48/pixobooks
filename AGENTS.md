@@ -7,7 +7,7 @@ PixoBooks is a multi-business POS and business-management PWA built with Vite 5,
 - `npm run dev` — local dev server on `http://localhost:8080` (base `/`).
 - `npm run typecheck` — `tsc -b --pretty false`.
 - `npm run lint` — ESLint.
-- `npm run test` — Vitest (605 tests).
+- `npm run test` — Vitest (747 tests).
 - `npm run build` — typecheck + production build (base `/`).
 
 Run typecheck, lint, build, and tests before calling a non-trivial change done.
@@ -21,9 +21,11 @@ Run typecheck, lint, build, and tests before calling a non-trivial change done.
 - The `audit_adjustment_transaction` trigger must read `new.created_by::text` (works for both column types) and must swallow its own errors — an audit row can never reject a real stock movement. `stock_movements.source_type` must accept all seven values (`sale`, `sale_void`, `po_receipt`, `po_return`, `adjustment`, `stocktake`, `opening`); an older copy of the ledger migration shipped a shorter CHECK, so `stocktake`/`opening` rows were rejected with `23514`.
 - Repair migrations of this kind are verified against a real Postgres engine (PGlite/WASM) with a deliberately drifted schema — both `created_by` types, the legacy overload, the short CHECK and the old audit trigger — before shipping; the harness is temporary and not committed. Recreate it when changing the writer again.
 - Bulk uploads (`StockTaking` worksheet) apply line by line, keep going after a failure, and report `N adjusted · N unchanged · N failed` with the real reason per line. Never abort the whole sheet because one item failed.
+- **PO receipt payment allocations preserve input while typing.** Never pass a payment-channel balance as `AmountInput.max`: that silently clamps a cashier's entered amount and produces the misleading “Channel payments must equal the receipt value” error. Validate allocations after input instead: active channels only, exact equality for channel-only settlement, no over-allocation for mixed settlement, and an explicit available-balance error.
 
 ## Egress and live updates
 - **Lists ask for what they show.** Select explicit columns on hot paths, never `*`, and never an image/base64 column in a list query. Images belong in Storage (or R2) with the row holding the URL/key; a base64 blob in a row is re-downloaded on every fetch of that table. Uploaded images are immutable (unique filename, never overwritten), so `uploadImage` sets a one-year `cacheControl` - keep it long.
+- **Fetch the visible window, never the whole ledger.** Scope every list query to what the screen shows (a date range, a category, a status) and put that scope in the query key, so one period is downloaded once and then served from cache while mutations/Realtime refresh it. Never "fix" a row cap by paging the entire table: that trades a silent truncation for an unbounded download. `useExpenses` requires a bound filter - Expenses, Financial Statements and Statistics pass their active period, Payroll History passes the salary category.
 - **No polling on a large feed.** `POLL` in `src/lib/egress.ts` is the only allowed cadence (`live` 30 s, `normal` 2 min, `catalog` 5 min, `off`). A query returning more than ~100 rows uses `POLL.off` and is refreshed by Realtime, a mutation, or a user action. Never add a `refetchInterval` without a comment naming why it must poll.
 - **`useRealtimeSync` (mounted by AppLayout) patches the cache from one Realtime channel per business** - sales rows are merged with `applyRowDelta`, so a change costs one row, not the table. Never invalidate `["sales"]` from an event handler; invalidate only small derived caches (`daily_balancing`, `live_opening_balance`, `sale_payments`, `held_tickets`, `items`) and debounce them.
 - **Realtime is optional, never required.** With no publication (or offline) no events arrive and the app must keep working from its persisted cache + mutation invalidation. Never make a screen depend on the socket.
@@ -215,6 +217,13 @@ Run typecheck, lint, build, and tests before calling a non-trivial change done.
 ## Inventory duplication
 - Cloning an item opens `CloneSetupModal` (`src/components/features/inventory/ItemModal.tsx`) **before** the edit form and requires a SKU that differs from the source and from every existing item, plus a barcode that is either blank or unused. `nextFreeSku` suggests `SKU-2`, `SKU-3`, ….
 - `submit()` re-checks both conflicts on every save (create, clone and edit). SKU is unique per business in the DB; barcode is not, so this client guard is the only thing preventing two products from scanning as one.
+
+## Fixed assets
+- `/assets` is the fixed-asset register and is scoped to the active business and optional branch. It is intentionally separate from inventory stock, purchase orders and the general ledger: registering or editing an asset never changes stock, sales, expenses or bank balances.
+- `supabase/migrations/20261208000001_fixed_assets.sql` owns the table and RLS. Apply it before using the tab. Read access is member/branch-scoped; writes are privileged. `asset_number` is unique per business.
+- Accounting model: the register stores acquisition cost, salvage value, in-service date and useful life. `src/lib/fixedAssets.ts` calculates straight-line depreciation pro-rata by elapsed days, caps value at salvage, stops at retirement, and shows both derived annual depreciation amount and annual rate (`annual depreciation ÷ purchase cost`) alongside accumulated depreciation and current book value as of the selected date. It does not post journal entries; accounting posting is a separate future integration.
+- `src/lib/itemKind.ts` remains the source of truth for inventory/service classification; fixed assets are not items and must not be added to `items` or stock movements.
+- Permission keys are additive: `assets.view` reads the register; `assets.manage` registers, edits and retires assets. Existing `inventory.view`/`inventory.edit` and `settings.manage` retain compatibility access.
 
 ## Improvement backlog
 - The 12-agent codebase audit (security, sale engine, stock ledger, egress, rendering, UI/UX, accessibility, testing, architecture, dead code, product gaps) lives in `docs/Suggested Improvements.md`. Work from it in the documented order (Tier A first), and re-verify each item before implementing - it records evidence as of 2026-12-10.

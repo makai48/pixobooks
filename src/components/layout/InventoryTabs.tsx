@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   ArrowRightLeft,
+  Landmark,
   Boxes,
   ClipboardList,
   History,
@@ -21,6 +22,7 @@ const ROUTES = [
   "/stock-sharing",
   "/purchase-orders",
   "/purchase-history",
+  "/assets",
   "/suppliers",
 ];
 
@@ -38,6 +40,9 @@ export default function InventoryTabs() {
     { to: "/stock-taking", label: "Stock Take", icon: ClipboardList },
     { to: "/purchase-orders", label: "PO", icon: ShoppingBag },
     { to: "/purchase-history", label: "Purchase History", icon: History },
+    ...((can("assets.view") || can("inventory.view") || can("settings.manage"))
+      ? [{ to: "/assets", label: "Assets", icon: Landmark }]
+      : []),
     { to: "/suppliers", label: "Suppliers", icon: Truck },
   ];
 

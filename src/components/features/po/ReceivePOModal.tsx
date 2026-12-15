@@ -15,6 +15,7 @@ import { convertQuantity, relatedUoms, validateTransactionQty } from "@/lib/uom"
 import type { POLine, PurchaseOrder } from "@/types";
 import { toErrorMessage } from "@/lib/utils";
 import { useDialogA11y } from "@/lib/useDialogA11y";
+import { validateSettlement } from "@/lib/paymentAllocation";
 
 type Props = {
   po: PurchaseOrder;
@@ -78,14 +79,20 @@ export default function ReceivePOModal({ po, onClose }: Props) {
   const receiptValue =
     receiptSubtotal +
     (po.subtotal > 0 ? (Number(po.tax || 0) * receiptSubtotal) / po.subtotal : 0);
-  const allocatedTotal =
-    settlementMode === "credit"
-      ? 0
-      : Object.values(channelAmounts).reduce(
-          (sum, amount) => sum + Math.max(0, Number(amount) || 0),
-          0,
-        );
-  const creditAmount = Math.max(0, receiptValue - allocatedTotal);
+  const activeAllocations = channels
+    .filter((channel) => channel.active)
+    .map((channel) => ({
+      id: channel.name,
+      amount: channelAmounts[channel.id] ?? 0,
+      available: channel.balance,
+    }));
+  const settlementCheck = validateSettlement(
+    settlementMode,
+    receiptValue,
+    activeAllocations,
+  );
+  const allocatedTotal = settlementCheck.allocatedTotal;
+  const creditAmount = settlementCheck.creditAmount;
 
   const setReceived = (idx: number, value: number) =>
     setLines((rows) =>
@@ -119,7 +126,7 @@ export default function ReceivePOModal({ po, onClose }: Props) {
     // Central UOM gate: validate in receiving units, persist CUMULATIVE base
     // totals so a second delivery only posts the new delta.
     const converted: POLine[] = [];
-    for (const l of lines) {
+    for (const [idx, l] of lines.entries()) {
       const it = l.materialId ? itemsById.get(l.materialId) : undefined;
       const recvUnit = l.unit || it?.purchaseUnit || it?.baseUnit || "pc";
       const baseUnit = it?.baseUnit || recvUnit;
@@ -132,12 +139,30 @@ export default function ReceivePOModal({ po, onClose }: Props) {
         });
         if (!check.ok) return toast.error(check.reason);
       }
-      const baseNow =
-        convertQuantity(enteredNow, recvUnit, baseUnit, conversions)?.value ?? enteredNow;
+      const baseConverted = convertQuantity(enteredNow, recvUnit, baseUnit, conversions);
+      if (!baseConverted && recvUnit !== baseUnit) {
+        return toast.error(`${l.name}: no conversion from ${recvUnit} to ${baseUnit}.`);
+      }
+      const baseNow = baseConverted?.value ?? enteredNow;
       const cumulativeBase = Number(l.receivedBaseQty ?? 0) + baseNow;
-      const orderedBase =
-        convertQuantity(Number(l.qty || 0), recvUnit, baseUnit, conversions)?.value ??
-        Number(l.qty || 0);
+      // The ORDER unit is the one stored on the PO, not the editable
+      // receiving unit (the dropdown above overwrites `l.unit`).
+      const original = po.lines[idx];
+      const orderUnit = original?.unit || l.unit || recvUnit;
+      const orderedQty = Number(original?.qty ?? l.qty ?? 0);
+      const orderedConverted = convertQuantity(orderedQty, orderUnit, baseUnit, conversions);
+      if (!orderedConverted && orderUnit !== baseUnit) {
+        return toast.error(`${l.name}: no conversion from ${orderUnit} to ${baseUnit}.`);
+      }
+      const orderedBase = orderedConverted?.value ?? orderedQty;
+      // You cannot receive more than was ordered: the cumulative received
+      // base quantity is capped by the ordered base quantity. Without this
+      // the excess posts into stock and the PO closes overstated.
+      if (cumulativeBase > orderedBase + 1e-9) {
+        return toast.error(
+          `${l.name}: received quantity exceeds the ordered balance.`,
+        );
+      }
       // Movement-level unit cost (§10-13): total paid this delivery ÷ the base
       // quantity it bought. Stored verbatim so history never changes meaning.
       const lineTotal = enteredNow * Number(l.unitCost || 0);
@@ -153,21 +178,7 @@ export default function ReceivePOModal({ po, onClose }: Props) {
       });
     }
     try {
-      if (receiptValue <= 0) {
-        return toast.error("The received quantity has no payable value.");
-      }
-      if (
-        settlementMode === "channels" &&
-        Math.abs(allocatedTotal - receiptValue) > 0.01
-      ) {
-        return toast.error("Channel payments must equal the receipt value.");
-      }
-      if (
-        settlementMode === "mixed" &&
-        allocatedTotal > receiptValue + 0.01
-      ) {
-        return toast.error("Payment allocations cannot exceed the receipt value.");
-      }
+      if (!settlementCheck.ok) return toast.error(settlementCheck.error);
       if (creditAmount > 0 && !supplier?.id) {
         return toast.error(
           `Select or create supplier "${po.vendor}" before recording supplier credit.`,
@@ -391,7 +402,7 @@ export default function ReceivePOModal({ po, onClose }: Props) {
                           </div>
                         </div>
                         <AmountInput
-                          value={channelAmounts[channel.id] || 0}
+                          value={channelAmounts[channel.id] ?? 0}
                           onChange={(value) =>
                             setChannelAmounts((current) => ({
                               ...current,
@@ -399,7 +410,6 @@ export default function ReceivePOModal({ po, onClose }: Props) {
                             }))
                           }
                           min={0}
-                          max={channel.balance}
                           ariaLabel={`${channel.name} payment allocation`}
                           className="input h-10 text-right"
                         />

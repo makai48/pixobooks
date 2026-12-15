@@ -72,7 +72,6 @@ export default function Statistics() {
   // Statistics is a revenue view: voided reversal documents never count, and
   // every memo below reads the same filtered feed.
   const sales = useMemo(() => allSales.filter((s) => !s.voidedAt), [allSales]);
-  const { data: expenses = [] } = useExpenses();
   const { data: customers = [] } = useCustomers();
   const { data: settings } = useShopSettings();
   // Skin-bound chart inks resolved once per theme: a line and its legend
@@ -168,6 +167,12 @@ export default function Statistics() {
     pickedYear,
     settings?.weekStart,
   ]);
+
+  // Only the selected period leaves the server; the range is the cache key.
+  const { data: expenses = [] } = useExpenses({
+    from: localISODate(range.from),
+    to: localISODate(range.to),
+  });
 
   const itemRows = useMemo(
     () => itemPerformance(sales, purchaseOrders, range),

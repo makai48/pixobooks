@@ -466,7 +466,7 @@ export default function POModal({
                         <div className="flex items-center gap-1">
                           <input
                             type="number"
-                            min={1}
+                            min={0}
                             step="any"
                             value={l.qty > 0 ? l.qty : ""}
                             onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })}
@@ -513,7 +513,7 @@ export default function POModal({
                         <div className="col-span-2 flex items-center gap-1">
                           <input
                             type="number"
-                            min={1}
+                            min={0}
                             step="any"
                             value={l.qty > 0 ? l.qty : ""}
                             onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })}

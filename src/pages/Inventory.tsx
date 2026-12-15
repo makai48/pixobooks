@@ -19,7 +19,7 @@ import {
 } from "@/hooks/useStockSharing";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
-import { cn, formatCurrency, formatMoney, formatQuantity } from "@/lib/utils";
+import { cn, formatCurrency, formatMoney, formatQuantity, toErrorMessage } from "@/lib/utils";
 import { computeItemCost, producibleFromBOM } from "@/lib/pos";
 import { marginPercent, saleUnitCost } from "@/lib/itemPricing";
 import { stockInSaleUnit } from "@/lib/stockDisplay";
@@ -165,6 +165,7 @@ export default function Inventory() {
       return;
     del.mutate(i.id, {
       onSuccess: () => toast.success(`Deleted ${i.name}`),
+      onError: (e) => toast.error(toErrorMessage(e, "Delete failed")),
     });
   };
 

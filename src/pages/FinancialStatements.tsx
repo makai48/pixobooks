@@ -80,7 +80,6 @@ const FINANCE_TABS: {
 export default function FinancialStatements() {
   const { profile, can } = useAuth();
   const { data: sales = [] } = useSales(5000);
-  const { data: expenses = [] } = useExpenses();
   const { data: settings } = useShopSettings();
   const [now] = useState(() => new Date());
   const [month, setMonth] = useState(now.getMonth());
@@ -149,6 +148,7 @@ export default function FinancialStatements() {
     periodMode === "today"
       ? today
       : localISODate(new Date(year, month + 1, 0));
+  const { data: expenses = [] } = useExpenses({ from, to });
   const { data: deposits = [] } = useBankDeposits(from, to);
   const { data: reconciliations = [] } = useBankingReconciliations();
   const { data: orders = [] } = useStandingOrders();

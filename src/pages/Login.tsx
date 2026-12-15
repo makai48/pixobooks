@@ -39,14 +39,23 @@ type Blocked =
   | null;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const REMEMBER_EMAIL_KEY = "pixobooks:remember_email";
+
+function readRememberedEmail(): string {
+  try {
+    return localStorage.getItem(REMEMBER_EMAIL_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
 
 export default function Login() {
   const nav = useNavigate();
   const { user, profile, loading: authLoading } = useAuth();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(readRememberedEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(() => readRememberedEmail() !== "");
   const [capsOn, setCapsOn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
@@ -92,6 +101,14 @@ export default function Login() {
     submittingRef.current = true;
     try {
       await authService.signIn(email, password);
+      // "Remember me" keeps the address for the next visit (never the
+      // password). Unchecked clears it.
+      try {
+        if (remember) localStorage.setItem(REMEMBER_EMAIL_KEY, email.trim());
+        else localStorage.removeItem(REMEMBER_EMAIL_KEY);
+      } catch {
+        // storage unavailable (private mode) — the checkbox is cosmetic then
+      }
       const {
         data: { user: signedUser },
       } = await supabase.auth.getUser();

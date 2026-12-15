@@ -78,7 +78,9 @@ export default function GlassSelect({
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const selected = options.find((o) => o.value === value) ?? options[0];
+  // No fallback to options[0]: an absent value must read as empty, never as
+  // the first option (which would claim a choice the caller never made).
+  const selected = options.find((o) => o.value === value);
   const showSearch = searchable ?? options.length > 6;
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();

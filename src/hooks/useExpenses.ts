@@ -8,24 +8,65 @@ import { withBusiness } from "@/lib/tenant";
 import { explainWriteError, requireWriteSession } from "@/lib/writeSession";
 import type { Expense } from "@/types";
 
-export function useExpenses() {
+/**
+ * What a screen actually shows. At least one bound is required so no caller
+ * can pull the whole ledger: a dated screen passes its period, a history
+ * screen passes the one category it derives from.
+ */
+export type ExpenseFilter =
+  | { from: string; to: string; category?: string }
+  | { category: string; from?: string; to?: string };
+
+export function useExpenses(filter: ExpenseFilter) {
   const branch = useActiveBranch();
   const branchId = branch === "all" ? null : branch;
   const active = useActiveBusiness();
   const businessId = active === "none" ? null : active;
+  // Empty strings are not bounds: normalize them so a caller cannot sneak past
+  // the union and pull the ledger.
+  const from = filter.from?.trim() || undefined;
+  const to = filter.to?.trim() || undefined;
+  const category = filter.category?.trim() || undefined;
   return useQuery({
-    queryKey: ["expenses", businessId, branchId],
+    queryKey: [
+      "expenses",
+      businessId,
+      branchId,
+      from ?? null,
+      to ?? null,
+      category ?? null,
+    ],
     queryFn: async () => {
-      let q = supabase
-        .from("expenses")
-        .select("*")
-        .order("expense_date", { ascending: false })
-        .limit(500);
-      if (businessId) q = q.eq("business_id", businessId);
-      if (branchId) q = q.eq("branch_id", branchId);
-      const { data, error } = await q;
-      if (error) throw error;
-      return (data || []).map(mapExpense);
+      if (!from && !to && !category) {
+        throw new Error("Expense list needs a date range or a category.");
+      }
+      // Only the requested window is downloaded. Pages stay inside that
+      // window (the server caps a response at 1000 rows), so a big period is
+      // complete without ever fetching the whole ledger. The filter is part
+      // of the key: each period is fetched once and then served from cache
+      // while mutations refresh the active range.
+      const PAGE = 1000;
+      const rows: Record<string, unknown>[] = [];
+      for (let start = 0; ; start += PAGE) {
+        let q = supabase
+          .from("expenses")
+          .select("*")
+          .order("expense_date", { ascending: false })
+          .order("id", { ascending: true })
+          .range(start, start + PAGE - 1);
+        if (from) q = q.gte("expense_date", from);
+        if (to) q = q.lte("expense_date", to);
+        // ilike is case-insensitive equality without wildcards: payroll rows
+        // imported as "salary" must not disappear from the history.
+        if (category) q = q.ilike("category", category);
+        if (businessId) q = q.eq("business_id", businessId);
+        if (branchId) q = q.eq("branch_id", branchId);
+        const { data, error } = await q;
+        if (error) throw error;
+        rows.push(...(data ?? []));
+        if (!data || data.length < PAGE) break;
+      }
+      return rows.map(mapExpense);
     },
     refetchInterval: POLL.off,
   });
