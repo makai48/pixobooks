@@ -24,6 +24,8 @@ import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
 import { useCompleteSale } from "@/hooks/useSales";
 import { useItems } from "@/hooks/useItems";
+import { useUoms } from "@/hooks/useUoms";
+import { useUnitConversions } from "@/hooks/useUnitConversions";
 import QuoteModal from "@/components/features/quotes/QuoteModal";
 import GlassSelect from "@/components/ui/GlassSelect";
 import ProformaPreviewModal from "@/components/features/quotes/ProformaPreviewModal";
@@ -50,6 +52,8 @@ export default function Quotes() {
   const { data: quotes = [], isLoading, isError, error, refetch } = useQuotes();
   const { data: settings } = useShopSettings();
   const { data: items = [] } = useItems();
+  const { data: uoms = [] } = useUoms();
+  const { data: conversions = [] } = useUnitConversions();
   const del = useDeleteQuote();
   const updStatus = useUpdateQuoteStatus();
   const completeSale = useCompleteSale();
@@ -112,6 +116,8 @@ export default function Quotes() {
         cashierName: profile?.name || "Unknown",
         items,
         settings,
+        uoms,
+        conversions,
       });
       updStatus.mutate({ id: quote.id, status: "ordered", convertedSaleId: sale.id });
       toast.success(`Ordered. Invoice ${sale.number} generated.`);

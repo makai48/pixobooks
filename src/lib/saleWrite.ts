@@ -18,7 +18,8 @@ import type {
   PaymentStatus,
   DocumentType,
   Sale,
-  Settings,
+  SaleLine,
+  Settings, 
 } from "@/types";
 
 export type BuiltSale = {
@@ -69,7 +70,9 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
       const it = byId.get(l.itemId);
       const check = validateTransactionQty(
         l.qty,
-        it?.saleUnit || it?.baseUnit || "pc",
+        // The cart may have rung the line in a different unit (UOM dropdown):
+        // divisibility follows the unit actually sold, not the item's sale unit.
+        l.unit || it?.saleUnit || it?.baseUnit || "pc",
         input.uoms,
         { itemAllowDecimalQty: it?.allowDecimalQty, label: it?.name || "Item" }
       );
@@ -147,15 +150,35 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
   const number =
     queuedNumber || makeDocumentNumber(docType, settings.invoice.prefix);
 
-  // Historical snapshot (§21): stamp each line with its saleUOM→base
-  // factor so the row keeps meaning even if conversions change later.
+  // Historical snapshot (§21): stamp each line with its LINE-unit→base
+  // factor (the unit the cart actually rung, which the UOM dropdown may
+  // have changed) so the row keeps meaning even if conversions change
+  // later. The server trusts this factor blindly for stock issues, so it
+  // must resolve through the same chain the POS priced the line with:
+  // item.units[] ratios participate as edges, exactly as in pos.ts
+  // (toBaseQty / priceForCartUnit) — without them a pack defined only by
+  // a units[] ratio stamped factor 1 (1 pack issued as 1 sheet).
   const byId = new Map(items.map((i) => [i.id, i]));
   const snapLines = lines.map((l) => {
     const it = byId.get(l.itemId);
     const fromUOM = l.unit || it?.saleUnit || it?.baseUnit || "pc";
     const baseUOM = it?.baseUnit || fromUOM;
-    const f = convertQuantity(1, fromUOM, baseUOM, input.conversions ?? [], [], input.uoms ?? []);
-    return { ...l, unitFactor: f ? f.value : 1 };
+    const itemEdges = (it?.units || [])
+      .filter((u) => Number.isFinite(u.ratio) && (u.ratio as number) > 0)
+      .map((u) => ({ from: u.code, to: baseUOM, factor: u.ratio as number }));
+    const f = convertQuantity(1, fromUOM, baseUOM, input.conversions ?? [], itemEdges, input.uoms ?? []);
+    // Offline replay re-attaches lean live UOM rows (syncEngine selects
+    // only code+discrete — no category ratios), so a factor that only
+    // resolved via category ratios at creation time no longer resolves.
+    // The creation-stamped factor on the queued line is the snapshot;
+    // keep it instead of silently degrading to 1.
+    const stamped = Number(l.unitFactor);
+    const unitFactor = f
+      ? f.value
+      : Number.isFinite(stamped) && stamped > 0
+        ? stamped
+        : 1;
+    return { ...l, unitFactor };
   });
 
   // ONE timestamp for the whole document. Calling the clock twice can land
@@ -237,8 +260,9 @@ export function buildSaleWrite(input: CheckoutInput): BuiltSale {
 /**
  * Stamp a checkout input with its document number exactly once, at creation
  * time (online click or offline enqueue). Returns the input with
- * `documentNumber` set; every later build (local receipt, server write,
- * sync replay) reuses it verbatim. Pure — safe to call before enqueueing.
+ * `documentNumber` set and its lines carrying the stamped `unitFactor`;
+ * every later build (local receipt, server write, sync replay) reuses
+ * both verbatim. Pure — safe to call before enqueueing.
  * May throw the same validation errors as buildSaleWrite.
  */
 export function stampCheckoutInput(input: CheckoutInput): CheckoutInput {
@@ -250,8 +274,20 @@ export function stampCheckoutInput(input: CheckoutInput): CheckoutInput {
   const stamped: CheckoutInput = withBusiness.createdAt
     ? withBusiness
     : { ...withBusiness, createdAt: new Date().toISOString() };
-  if ((stamped.documentNumber || "").trim()) return stamped;
-  return { ...stamped, documentNumber: buildSaleWrite(stamped).number };
+  // Stamp the lines' unitFactor at creation too, not just the number:
+  // builds reuse a pre-stamped document number verbatim, so they must
+  // reuse the pre-stamped factor verbatim as well. Offline replay
+  // re-resolves conversions against live rows that may no longer carry
+  // the category ratios the cart unit was priced with (syncEngine's
+  // lean UOM rows) — the queued line is the only creation-time snapshot.
+  // buildSaleWrite keeps an already-present number, so re-stamping is
+  // idempotent.
+  const built = buildSaleWrite(stamped);
+  return {
+    ...stamped,
+    documentNumber: built.number,
+    lines: built.salePayload.lines as SaleLine[],
+  };
 }
 
 /**

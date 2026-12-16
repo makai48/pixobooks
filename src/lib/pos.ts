@@ -8,12 +8,22 @@ import type {
 import { saleUnitCost } from "@/lib/itemPricing";
 import { availableStockWithSharing } from "@/lib/stockSharing";
 
-export function computeItemCost(item: Item, allItems: Item[]): number {
+export function computeItemCost(
+  item: Item,
+  allItems: Item[],
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: UomInfo[] = [],
+): number {
   if (item.bom && item.bom.length > 0) {
     return item.bom.reduce((sum, line) => {
       const mat = allItems.find((i) => i.id === line.materialId);
       if (!mat) return sum;
-      return sum + mat.cost * line.qty;
+      // The BOM quantity may be stated in a non-base unit ("1 page" of
+      // sheet-based paper, "1 ream"): cost it in the material's base
+      // unit, exactly as consumption does — raw qty here understated
+      // ream-stated lines by the conversion factor.
+      const baseQty = toBaseQty(Number(line.qty) || 0, line.unit, mat, conversions, uoms);
+      return sum + mat.cost * baseQty;
     }, 0);
   }
   return item.cost || 0;
@@ -83,18 +93,27 @@ export function computeCartCost(
   return lines.reduce((sum, line) => {
     const it = allItems.find((i) => i.id === line.itemId);
     if (!it) return sum;
-    const raw = computeItemCost(it, allItems);
-    const unitCost =
-      it.bom && it.bom.length > 0
-        ? raw
-        : saleUnitCost({
-            cost: raw,
-            costUom: it.costUom,
-            saleUom: line.unit || it.saleUnit,
-            fallbackUom: it.baseUnit,
-            conversions,
-            uoms,
-          });
+    const raw = computeItemCost(it, allItems, conversions, uoms);
+    if (it.bom && it.bom.length > 0) {
+      // BOM cost is per BASE unit of the product: a line rung in another
+      // unit (e.g. per sheet against a per-page product) must be scaled
+      // by its stamped factor (or the live conversion) before costing.
+      const stamped = Number(line.unitFactor);
+      const baseQty =
+        Number.isFinite(stamped) && stamped > 0
+          ? line.qty * stamped
+          : toBaseQty(line.qty, line.unit, it, conversions, uoms);
+      return sum + raw * baseQty;
+    }
+    const unitCost = saleUnitCost({
+      cost: raw,
+      costUom: it.costUom,
+      saleUom: line.unit || it.saleUnit,
+      fallbackUom: it.baseUnit,
+      conversions,
+      uoms,
+      extraEdges: itemUnitEdges(it),
+    });
     return sum + unitCost * line.qty;
   }, 0);
 }
@@ -108,6 +127,140 @@ export function computeCartCost(
  *   Returns 0 if any component is missing, out of stock, or insufficient.
  *   Never returns fractions or negatives. Prevents division-by-zero.
  */
+/**
+ * Convert a quantity expressed in some unit into an item's BASE unit:
+ * the item's own unit ratios first, then the shop conversion table,
+ * then same-category reference ratios - exactly the chain
+ * `convertQuantity` resolves. Falls back to the raw quantity when no
+ * conversion is configured (the pre-existing behaviour). Shared by
+ * stock deltas, void restore and producible capacity so the three can
+ * never disagree about what a BOM line consumes: a BOM line of
+ * "1 page" against sheet-based paper needs 0.5, not 1.
+ */
+function toBaseQty(
+  qty: number,
+  fromUOM: string | undefined,
+  mat: Item,
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[],
+  uoms: UomInfo[],
+): number {
+  const from = fromUOM || mat.baseUnit;
+  if (normUom(from) === normUom(mat.baseUnit)) return qty;
+  const edges = (mat.units || [])
+    .filter((u) => Number.isFinite(u.ratio) && u.ratio > 0)
+    .map((u) => ({ from: u.code, to: mat.baseUnit, factor: u.ratio }));
+  return convertQuantity(qty, from, mat.baseUnit, conversions, edges, uoms)?.value ?? qty;
+}
+
+function itemUnitEdges(item: Item) {
+  return (item.units || [])
+    .filter((u) => Number.isFinite(u.ratio) && u.ratio > 0)
+    .map((u) => ({ from: u.code, to: item.baseUnit, factor: u.ratio }));
+}
+
+/**
+ * UOMs a cart line may be rung in: everything conversion can reach from
+ * the item's sale unit (the price basis) — explicit conversion rows,
+ * same-category reference ratios, or the item's own unit ratios — never
+ * unrelated units. Sale unit first, then base, then the rest in
+ * master-list order. Labels prefer the master UOM name.
+ */
+export function cartLineUnitOptions(
+  item: Item,
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: UomInfo[] = [],
+): { code: string; label: string }[] {
+  const edges = itemUnitEdges(item);
+  const saleRaw = item.saleUnit || item.baseUnit || "";
+  const sale = normUom(saleRaw);
+  const base = normUom(item.baseUnit || "");
+  const codes = new Set<string>();
+  for (const start of [sale, base]) {
+    if (!start) continue;
+    for (const c of relatedUoms(start, conversions, edges, uoms)) codes.add(c);
+  }
+  if (sale) codes.add(sale);
+  if (base) codes.add(base);
+  // Only units reachable from the sale (price-basis) unit can be repriced
+  // when rung. A base-only unit - sale and base in disconnected conversion
+  // components on a legacy row - would otherwise switch the unit label
+  // while silently keeping the sale unit's price.
+  if (sale) {
+    const reachable = new Set(relatedUoms(sale, conversions, edges, uoms));
+    for (const c of [...codes]) {
+      if (!reachable.has(c)) codes.delete(c);
+    }
+  }
+  const labelFor = (code: string) =>
+    (uoms.find((u) => normUom(u.code) === code) as (UomInfo & { name?: string }) | undefined)
+      ?.name || code;
+  // Codes stay normalised for comparison, but keep the stored casing for
+  // the sale/base slots: POS compares an option code against the line's
+  // raw unit (item.saleUnit) and unshifts a duplicate when they differ
+  // only by case.
+  const displayFor = new Map<string, string>();
+  const remember = (raw: unknown) => {
+    const code = normUom(raw);
+    const text = String(raw ?? "").trim();
+    if (code && text && !displayFor.has(code)) displayFor.set(code, text);
+  };
+  remember(saleRaw);
+  remember(item.baseUnit);
+  for (const u of uoms) remember(u.code);
+  const ordered: string[] = [];
+  for (const preferred of [sale, base]) {
+    if (preferred && codes.has(preferred) && !ordered.includes(preferred)) {
+      ordered.push(preferred);
+    }
+  }
+  for (const u of uoms) {
+    const code = normUom(u.code);
+    if (codes.has(code) && !ordered.includes(code)) ordered.push(code);
+  }
+  for (const code of [...codes].sort()) {
+    if (!ordered.includes(code)) ordered.push(code);
+  }
+  return ordered.map((code) => ({
+    code: displayFor.get(code) ?? code,
+    label: labelFor(code),
+  }));
+}
+
+/**
+ * The item's price re-expressed in a cart-line unit, converted from the
+ * item's sale-unit price basis (never compounded from the line's current
+ * price, so switching back and forth is stable). Null when the unit
+ * cannot be priced from the item's price — callers keep the line as-is.
+ */
+export function priceForCartUnit(
+  item: Item,
+  unit: string,
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: UomInfo[] = [],
+): number | null {
+  // Stored price is canonical per sale unit: ItemModal saves
+  // priceUom := saleUnit with the entered price, and POS rings
+  // item.price in saleUnit. A differing priceUom is an entry-unit label
+  // only - converting from it would double-convert legacy rows.
+  const from = item.saleUnit || item.baseUnit;
+  if (!from || !unit) return null;
+  const conv = convertPrice(
+    item.price,
+    from,
+    unit,
+    conversions,
+    uoms,
+    itemUnitEdges(item),
+  );
+  if (!conv.ok) return null;
+  // No rounding: the exact quotient keeps a switch back to the sale unit
+  // identical to item.price and qty x price equal to the basis-unit
+  // total. Display formatting applies the shop's decimal places, and the
+  // server recomputes totals from this same unit price (within its
+  // half-last-place tolerance), so cents-rounding here only lost money.
+  return conv.value;
+}
+
 export type ProducibleResult = {
   qty: number;                       // integer producible units
   limiting?: { materialId: string; name: string }; // limiting component if any
@@ -116,6 +269,8 @@ export function producibleFromBOM(
   item: Item,
   allItems: Item[],
   sharingMappings: StockSharingMapping[] = [],
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: UomInfo[] = [],
 ): ProducibleResult {
   if (!item.bom || item.bom.length === 0) return { qty: 0 };
   let minQty = Number.POSITIVE_INFINITY;
@@ -131,7 +286,13 @@ export function producibleFromBOM(
       return { qty: 0, limiting: { materialId: line.materialId, name: "Missing material" } };
     }
     const stock = availableStockWithSharing(mat.id, allItems, sharingMappings);
-    const possible = Math.floor(stock / need);
+    // The BOM quantity may be expressed in a unit other than the
+    // material's base (e.g. "1 page" of sheet-based paper = 0.5 sheet):
+    // capacity must divide by the BASE-unit need, exactly as consumption
+    // does, or a duplex product reads half its true page capacity.
+    const needBase = toBaseQty(need, line.unit, mat, conversions, uoms);
+    if (!(needBase > 0)) continue;
+    const possible = Math.floor(stock / needBase);
     if (possible < minQty) {
       minQty = possible;
       limiting = { materialId: mat.id, name: mat.name };
@@ -147,13 +308,14 @@ export function producibleFromBOM(
 export function decrementStock(
   lines: SaleLine[],
   allItems: Item[],
-  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = []
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: UomInfo[] = []
 ): { id: string; newStock: number }[] {
   // Single source of truth: the same signed deltas the stock ledger posts.
   // This keeps the legacy "new balance" helper from drifting away from what
   // checkout actually writes (it clamps only because a display balance has no
   // negative state — the ledger keeps the true signed quantity).
-  return stockDeltasForLines(lines, allItems, conversions).map(({ id, delta }) => {
+  return stockDeltasForLines(lines, allItems, conversions, uoms).map(({ id, delta }) => {
     const item = allItems.find((i) => i.id === id);
     return { id, newStock: Math.max(0, (item?.stock ?? 0) + delta) };
   });
@@ -168,16 +330,11 @@ export function decrementStock(
 export function stockDeltasForLines(
   lines: SaleLine[],
   allItems: Item[],
-  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = []
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: UomInfo[] = []
 ): { id: string; delta: number }[] {
-  const toBase = (qty: number, fromUOM: string | undefined, it: Item, fallback: string): number => {
-    const from = fromUOM || fallback;
-    if (normUom(from) === normUom(it.baseUnit)) return qty;
-    const edges = (it.units || [])
-      .filter((u) => Number.isFinite(u.ratio) && u.ratio > 0)
-      .map((u) => ({ from: u.code, to: it.baseUnit, factor: u.ratio }));
-    return convertQuantity(qty, from, it.baseUnit, conversions, edges)?.value ?? qty;
-  };
+  const toBase = (qty: number, fromUOM: string | undefined, it: Item, fallback: string): number =>
+    toBaseQty(qty, fromUOM || fallback, it, conversions, uoms);
   const deltas = new Map<string, number>();
   const take = (id: string, qty: number) => {
     if (!(qty > 0)) return;
@@ -215,16 +372,11 @@ export function stockDeltasForLines(
 export function restoreStock(
   lines: SaleLine[],
   allItems: Item[],
-  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = []
+  conversions: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[] = [],
+  uoms: UomInfo[] = []
 ): { id: string; newStock: number; qty: number }[] {
-  const toBase = (qty: number, fromUOM: string | undefined, it: Item, fallback: string): number => {
-    const from = fromUOM || fallback;
-    if (normUom(from) === normUom(it.baseUnit)) return qty;
-    const edges = (it.units || [])
-      .filter((u) => Number.isFinite(u.ratio) && u.ratio > 0)
-      .map((u) => ({ from: u.code, to: it.baseUnit, factor: u.ratio }));
-    return convertQuantity(qty, from, it.baseUnit, conversions, edges)?.value ?? qty;
-  };
+  const toBase = (qty: number, fromUOM: string | undefined, it: Item, fallback: string): number =>
+    toBaseQty(qty, fromUOM || fallback, it, conversions, uoms);
   const updates = new Map<string, number>();
   const bump = (item: Item, qty: number) => {
     if (!(qty > 0)) return;
@@ -255,7 +407,7 @@ export function restoreStock(
   });
 }
 
-import { convertQuantity, normUom } from "./uom";
+import { convertPrice, convertQuantity, normUom, relatedUoms, type UomInfo } from "./uom";
 
 /**
  * Convert a quantity from one unit to another using the shop's conversion table.

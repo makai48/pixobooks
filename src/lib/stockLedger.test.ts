@@ -105,6 +105,19 @@ describe("stock ledger movement builders", () => {
     expect(back[0].qtyBase).toBe(5000);
   });
 
+  it("unit-changed cart line: sale issues base qty and void returns exactly it", () => {
+    // Cart rung 2 packs; saleWrite stamped unitFactor 20 (pack->sheet).
+    // Today's conversion table says 10 — the stamp must win both ways.
+    const lines = [line({ qty: 2, unit: "pack", unitPrice: 30000, unitFactor: 20 })];
+    const paper = item({ id: "i1", stock: 100, baseUnit: "sheet", saleUnit: "pack" });
+    const convs = [{ fromUnit: "pack", toUnit: "sheet", factor: 10 }];
+    const sold = buildSaleMovements({ saleId: "sale-1", lines, items: [paper], conversions: convs });
+    expect(sold[0].qtyBase).toBe(-40);
+    const back = buildSaleVoidMovements({ sale: sale(lines), items: [paper], conversions: convs });
+    expect(back).toHaveLength(1);
+    expect(back[0].qtyBase).toBe(40);
+  });
+
   it("receipts skip zero-quantity lines and carry unit cost", () => {
     const out = buildReceiptMovements({
       poId: "po-1",

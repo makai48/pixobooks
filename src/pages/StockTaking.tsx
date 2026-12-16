@@ -82,6 +82,7 @@ export default function StockTaking() {
   const { data: items = [], isLoading: itemsLoading } = useItems();
   const { data: sales = [] } = useSales(0);
   const { data: conversions = [] } = useUnitConversions();
+  const { data: uoms = [] } = useUoms();
   // Complete paged ledger: reconciliation must not silently switch to
   // document maths after an arbitrary 20,000-row ceiling.
   const { data: movements = [] } = useStockMovements(0);
@@ -242,7 +243,7 @@ export default function StockTaking() {
         if (s.voidedAt) continue;
         const d = localISODate(s.createdAt);
         if (d < from || d > to) continue;
-        for (const { id, delta } of stockDeltasForLines(s.lines, items, conversions)) {
+        for (const { id, delta } of stockDeltasForLines(s.lines, items, conversions, uoms)) {
           const row = map.get(id);
           if (row) row.sold += Math.abs(delta);
         }
@@ -308,7 +309,7 @@ export default function StockTaking() {
           if (s.voidedAt) continue;
           const d = localISODate(s.createdAt);
           if (d <= to) continue;
-          for (const { id, delta } of stockDeltasForLines(s.lines, items, conversions)) {
+          for (const { id, delta } of stockDeltasForLines(s.lines, items, conversions, uoms)) {
             if (id === it.id) soldAfter += Math.abs(delta);
           }
         }
@@ -351,7 +352,7 @@ export default function StockTaking() {
     return Array.from(map.values()).sort((a, b) =>
       a.item.name.localeCompare(b.item.name)
     );
-  }, [stocked, sales, pos, adjustments, allAdjustments, items, conversions, movements, ledgerActivatedAt, from, to]);
+  }, [stocked, sales, pos, adjustments, allAdjustments, items, conversions, uoms, movements, ledgerActivatedAt, from, to]);
 
   const filteredRows = useMemo(() => {
     return perItem.filter((r) => {

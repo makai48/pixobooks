@@ -179,7 +179,7 @@ function ReceiptLayout({
                   <span className="font-semibold pr-1 text-left break-words">
                     {l.name}
                   </span>
-                  <span className="text-center num">{l.qty}</span>
+                  <span className="text-center num">{l.qty}{l.unit && <span className="text-[8px]"> {l.unit}</span>}</span>
                   <span className="text-right num font-bold whitespace-nowrap">
                     {plain(net)}
                   </span>
@@ -210,7 +210,7 @@ function ReceiptLayout({
               <div key={i} className="py-1 border-b border-dashed border-gray-300">
                 <div className={cn(cols, "text-[9px] items-start")}>
                   <span className="font-semibold pr-1 text-left break-words">{l.name}</span>
-                  <span className="text-center num">{l.qty}</span>
+                  <span className="text-center num">{l.qty}{l.unit && <span className="text-[8px]"> {l.unit}</span>}</span>
                   <span className="text-right num whitespace-nowrap">
                     {plain(l.unitPrice)}
                   </span>

@@ -8,6 +8,7 @@
 import { stockDeltasForLines, restoreStock } from "./pos";
 import { currentBusinessId } from "./tenant";
 import type { Item, Sale, SaleLine, UnitConversion } from "@/types";
+import type { UomInfo } from "@/lib/uom";
 
 export type StockMovementSource =
   | "sale"
@@ -63,6 +64,7 @@ export function buildSaleMovements(opts: {
   lines: SaleLine[];
   items: Item[];
   conversions?: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[];
+  uoms?: UomInfo[];
   actor?: { id?: string | null; name?: string | null };
   reason?: string;
   occurredAt?: string;
@@ -72,7 +74,8 @@ export function buildSaleMovements(opts: {
   const deltas = stockDeltasForLines(
     opts.lines,
     opts.items,
-    opts.conversions ?? []
+    opts.conversions ?? [],
+    opts.uoms ?? []
   );
   return deltas.map((d, i) => ({
     itemId: d.id,
@@ -94,6 +97,7 @@ export function buildSaleVoidMovements(opts: {
   sale: Sale;
   items: Item[];
   conversions?: Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[];
+  uoms?: UomInfo[];
   actor?: { id?: string | null; name?: string | null };
   occurredAt?: string;
   businessId?: string | null;
@@ -101,7 +105,8 @@ export function buildSaleVoidMovements(opts: {
   const restored = restoreStock(
     opts.sale.lines,
     opts.items,
-    opts.conversions ?? []
+    opts.conversions ?? [],
+    opts.uoms ?? []
   );
   return restored
     .filter((r) => r.qty > 0)

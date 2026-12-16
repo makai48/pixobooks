@@ -118,7 +118,8 @@ export type CheckoutInput = {
    *  right workspace even if the user switches business before reconnecting. */
   businessId?: string | null;
   /** UOM master for discrete-quantity enforcement. When present, every
-   *  line qty is validated against its sale UOM (§4-7). */
+   *  line qty is validated against its LINE unit (§4-7) — the unit the
+   *  cart rung it in, which may differ from the item's sale unit. */
   uoms?: Pick<import("@/types").Uom, "code" | "discrete">[];
   /** Conversion table for sale/base-unit stock math. When present,
    *  decrements convert line qtys into base units via the central engine. */

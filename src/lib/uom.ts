@@ -123,9 +123,9 @@ function convertViaReference(
 }
 
 /**
- * Pure mathematical conversion (§9): verifies family compatibility, then
- * resolves via category reference ratios (§3) with pair-graph BFS as the
- * fallback for units without ratios. 1 Ream = 500 Sheets, 1 Sheet = 2
+ * Pure mathematical conversion (§9): explicit pair-graph BFS first
+ * (user-defined facts), then category reference ratios (§3) for units
+ * without pair rows. 1 Ream = 500 Sheets, 1 Sheet = 2
  * Pages  =>  convert(1, ream, page) = 1000.
  * Fractions in the result are FINE here — validity is enforced separately
  * by validateTransactionQty. Returns null when incompatible or unconnected.
@@ -143,10 +143,11 @@ export function convertQuantity(
   if (!from || !to) return null;
   if (!Number.isFinite(qty)) return null;
   if (from === to) return { value: qty, path: [from] };
-  // Reference ratios are an inference and need a shared family.
-  const viaRef = convertViaReference(qty, from, to, uoms);
-  if (viaRef) return viaRef;
-  // Explicit pair rows are user-defined facts: the family never gates them.
+  // Explicit pair rows are user-defined facts and resolve FIRST (the
+  // family never gates them); category reference ratios are an inference
+  // and only fill gaps. This mirrors the server builder's resolution
+  // order (units[] -> conversions -> category ratios) so client pricing/
+  // capacity and server consumption can never disagree on precedence.
   const g = edgesFrom(conversions, extraEdges);
   // BFS for shortest path (fewest hops).
   const prev = new Map<string, { from: string; factor: number }>();
@@ -162,7 +163,10 @@ export function convertQuantity(
       queue.push(e.to);
     }
   }
-  if (!seen.has(to)) return null;
+  if (!seen.has(to)) {
+    // No explicit path: fall back to same-family reference ratios.
+    return convertViaReference(qty, from, to, uoms);
+  }
   // Walk back to accumulate the factor product.
   let factor = 1;
   const path: string[] = [to];

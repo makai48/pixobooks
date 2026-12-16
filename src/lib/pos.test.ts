@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTotals, computeItemCost, computeCartCost, producibleFromBOM, decrementStock, restoreStock } from "@/lib/pos";
+import { cartLineUnitOptions, computeTotals, computeItemCost, computeCartCost, priceForCartUnit, producibleFromBOM, decrementStock, restoreStock } from "@/lib/pos";
 import type { Item, SaleLine } from "@/types";
 
 const item = (over: Partial<Item>): Item => ({
@@ -48,6 +48,34 @@ describe("computeItemCost", () => {
     const prod = item({ id: "p1", cost: 999, bom: [{ materialId: "m1", qty: 3 }] });
     expect(computeItemCost(prod, [mat, prod])).toBe(15);
   });
+
+  it("converts BOM quantities stated in non-base units", () => {
+    const paper = item({
+      id: "paper",
+      cost: 0.04,
+      baseUnit: "sheet",
+      units: [
+        { code: "sheet", label: "Sheet", ratio: 1 },
+        { code: "ream", label: "Ream (500)", ratio: 500 },
+      ],
+    });
+    const byPage = item({
+      id: "byPage",
+      bom: [{ materialId: "paper", qty: 1, unit: "page" }],
+    });
+    const byReam = item({
+      id: "byReam",
+      bom: [{ materialId: "paper", qty: 1, unit: "ream" }],
+    });
+    const uoms = [
+      { code: "sheet", discrete: true, categoryId: "paper", ratio: 1 },
+      { code: "page", discrete: true, categoryId: "paper", ratio: 0.5 },
+    ];
+    // 1 page = 0.5 sheet x 0.04 = 0.02 (the old raw-qty math said 0.04).
+    expect(computeItemCost(byPage, [paper, byPage], [], uoms)).toBeCloseTo(0.02, 9);
+    // 1 ream = 500 sheets x 0.04 = 20 (the old math said 0.04).
+    expect(computeItemCost(byReam, [paper, byReam])).toBe(20);
+  });
 });
 
 describe("computeCartCost", () => {
@@ -76,7 +104,211 @@ describe("computeCartCost", () => {
   });
 });
 
+describe("cart line UOM options and pricing", () => {
+  const uoms = [
+    { code: "sheet", discrete: true, categoryId: "paper", ratio: 1 },
+    { code: "page", discrete: true, categoryId: "paper", ratio: 0.5 },
+    { code: "ream", discrete: true, categoryId: "paper", ratio: 500 },
+    { code: "pc", discrete: true, categoryId: "general", ratio: 1 },
+  ];
+  const print = item({
+    id: "print",
+    price: 500,
+    priceUom: "page",
+    baseUnit: "page",
+    saleUnit: "page",
+    units: [{ code: "page", label: "Page", ratio: 1 }],
+  });
+
+  it("lists only conversion-related UOMs, sale unit first", () => {
+    const options = cartLineUnitOptions(print, [], uoms);
+    expect(options.map((o) => o.code)).toEqual(["page", "sheet", "ream"]);
+    expect(options[0].label).toBe("page");
+    expect(options.some((o) => o.code === "pc")).toBe(false);
+  });
+
+  it("prices the chosen UOM from the item price basis, both ways", () => {
+    // 500 per page -> 1000 per sheet (inverse of the 0.5 quantity factor).
+    expect(priceForCartUnit(print, "sheet", [], uoms)).toBe(1000);
+    expect(priceForCartUnit(print, "page", [], uoms)).toBe(500);
+    expect(priceForCartUnit(print, "pc", [], uoms)).toBeNull();
+  });
+
+  it("honours an explicit conversion row when no category ratios apply", () => {
+    const conversions = [{ fromUnit: "page", toUnit: "sheet", factor: 0.25 }];
+    expect(priceForCartUnit(print, "sheet", conversions, [])).toBe(2000);
+    expect(
+      cartLineUnitOptions(print, conversions, []).map((o) => o.code),
+    ).toContain("sheet");
+  });
+
+  it("does not round the converted price: identity is exact and thirds stay proportional", () => {
+    // A price with more than 2dp (3-4dp shops) must survive a switch away
+    // and back unchanged - rounding to cents turned 10.999 into 11.
+    const odd = item({ id: "odd", price: 10.999, priceUom: "pc", saleUnit: "pc", baseUnit: "pc" });
+    expect(priceForCartUnit(odd, "pc", [], [])).toBe(10.999);
+    // 1,000 per box of 3 is 333.333... per piece; 3 pieces must total the
+    // box price again, not 999.99.
+    const box = item({ id: "box3", price: 1000, priceUom: "box", saleUnit: "box", baseUnit: "pc" });
+    const convs = [{ fromUnit: "box", toUnit: "pc", factor: 3 }];
+    const perPc = priceForCartUnit(box, "pc", convs, []);
+    expect(perPc).toBeCloseTo(1000 / 3, 9);
+    expect((perPc ?? 0) * 3).toBeCloseTo(1000, 9);
+  });
+
+  it("prices from the sale unit, not a stale priceUom that differs from it", () => {
+    // Stored price is canonical per sale unit (ItemModal saves
+    // priceUom := saleUnit; POS rings item.price in saleUnit), so a legacy
+    // priceUom label must not become the conversion basis.
+    const legacy = item({
+      id: "legacy",
+      price: 500,
+      priceUom: "page",
+      saleUnit: "sheet",
+      baseUnit: "sheet",
+    });
+    expect(priceForCartUnit(legacy, "sheet", [], uoms)).toBe(500);
+    // 1 sheet = 2 pages, so per page is half the per-sheet price.
+    expect(priceForCartUnit(legacy, "page", [], uoms)).toBe(250);
+  });
+
+  it("only offers units reachable from the sale/price basis", () => {
+    // Sale and base in disconnected components (legacy misconfiguration):
+    // base-component units cannot be repriced from the sale basis and must
+    // not be offered with the old price kept under a new unit label.
+    const split = item({ id: "split", price: 100, saleUnit: "pc", baseUnit: "sheet" });
+    expect(cartLineUnitOptions(split, [], uoms).map((o) => o.code)).toEqual(["pc"]);
+    expect(priceForCartUnit(split, "sheet", [], uoms)).toBeNull();
+  });
+
+  it("honours item-local unit ratios as edges, in the right direction", () => {
+    // 1 box = 12 pc by the item's own units[] ratio (no conversion rows).
+    const boxed = item({
+      id: "boxed",
+      price: 1200,
+      priceUom: "box",
+      saleUnit: "box",
+      baseUnit: "pc",
+      units: [
+        { code: "box", label: "Box", ratio: 12 },
+        { code: "pc", label: "Piece", ratio: 1 },
+      ],
+    });
+    expect(cartLineUnitOptions(boxed, [], []).map((o) => o.code)).toEqual(["box", "pc"]);
+    // Money converts inversely: 1,200/box is 100/pc, not 14,400.
+    expect(priceForCartUnit(boxed, "pc", [], [])).toBe(100);
+    expect(priceForCartUnit(boxed, "box", [], [])).toBe(1200);
+  });
+
+  it("prices through a reverse-only conversion row", () => {
+    // Only sheet -> page exists; page pricing derives it in reverse.
+    const sheetItem = item({ id: "s1", price: 500, saleUnit: "sheet", baseUnit: "sheet" });
+    const convs = [{ fromUnit: "sheet", toUnit: "page", factor: 2 }];
+    expect(priceForCartUnit(sheetItem, "page", convs, [])).toBe(250);
+    expect(cartLineUnitOptions(sheetItem, convs, []).map((o) => o.code))
+      .toContain("page");
+  });
+
+  it("prices multi-hop conversions and lists their endpoints", () => {
+    const convs = [
+      { fromUnit: "ream", toUnit: "sheet", factor: 500 },
+      { fromUnit: "sheet", toUnit: "page", factor: 2 },
+    ];
+    const reamItem = item({ id: "r1", price: 1000, saleUnit: "ream", baseUnit: "ream" });
+    // 1 ream = 1,000 pages, so per page is 1.
+    expect(priceForCartUnit(reamItem, "page", convs, [])).toBe(1);
+    expect(cartLineUnitOptions(reamItem, convs, []).map((o) => o.code))
+      .toContain("page");
+  });
+
+  it("zero price converts to zero in a related unit; unknown codes stay null", () => {
+    const free = item({ id: "free", price: 0, priceUom: "page", saleUnit: "page", baseUnit: "page" });
+    expect(priceForCartUnit(free, "sheet", [], uoms)).toBe(0);
+    expect(priceForCartUnit(free, "furlong", [], uoms)).toBeNull();
+  });
+
+  it("falls back to the base unit when there is no sale unit", () => {
+    const noSale = item({ id: "ns", price: 500, saleUnit: null, baseUnit: "sheet" });
+    expect(priceForCartUnit(noSale, "page", [], uoms)).toBe(250);
+    expect(cartLineUnitOptions(noSale, [], uoms)[0].code).toBe("sheet");
+  });
+
+  it("keeps sale-unit casing, dedupes case variants, and prices case-insensitively", () => {
+    const cased = item({ id: "cased", price: 500, saleUnit: "Sheet", baseUnit: "sheet" });
+    const codes = cartLineUnitOptions(cased, [], uoms).map((o) => o.code);
+    // POS compares the option code with the line's raw unit (saleUnit), so
+    // the sale slot must keep its stored casing - and appear exactly once.
+    expect(codes).toEqual(["Sheet", "page", "ream"]);
+    expect(priceForCartUnit(cased, "SHEET", [], uoms)).toBe(500);
+  });
+
+  it("offers and prices nothing for an item with no units at all", () => {
+    const bare = item({ id: "bare", price: 100, saleUnit: null, baseUnit: "" });
+    expect(cartLineUnitOptions(bare, [], uoms)).toEqual([]);
+    expect(priceForCartUnit(bare, "pc", [], uoms)).toBeNull();
+  });
+});
+
 describe("producibleFromBOM", () => {
+  it("converts a BOM line stated in pages against sheet-based paper", () => {
+    // The duplex print case: 736.5 sheets on hand, BOM says "1 page" of
+    // paper per printed page, toner 1473 impressions. Capacity must read
+    // 1473 pages (736.5 sheets x 2), not 736.
+    const paper = item({
+      id: "paper",
+      name: "A4 Paper",
+      stock: 736.5,
+      baseUnit: "sheet",
+      saleUnit: "sheet",
+      units: [
+        { code: "sheet", label: "Sheet", ratio: 1 },
+        { code: "ream", label: "Ream (500)", ratio: 500 },
+      ],
+      itemType: "material",
+    });
+    const toner = item({
+      id: "toner",
+      name: "Toner Color",
+      stock: 1473,
+      baseUnit: "impression",
+      units: [{ code: "impression", label: "Impression", ratio: 1 }],
+      itemType: "material",
+    });
+    const print = item({
+      id: "print",
+      name: "A4 Print CLR - B2B",
+      baseUnit: "page",
+      saleUnit: "page",
+      units: [{ code: "page", label: "Page", ratio: 1 }],
+      bom: [
+        { materialId: "paper", qty: 1, unit: "page" },
+        { materialId: "toner", qty: 1, unit: "impression" },
+      ],
+    });
+    const catalog = [paper, toner, print];
+    const paperUoms = [
+      { code: "sheet", discrete: true, categoryId: "paper", ratio: 1 },
+      { code: "page", discrete: true, categoryId: "paper", ratio: 0.5 },
+    ];
+    // Via same-category reference ratios (no explicit conversion rows).
+    expect(producibleFromBOM(print, catalog, [], [], paperUoms).qty).toBe(1473);
+    // Via an explicit conversion row instead.
+    expect(
+      producibleFromBOM(print, catalog, [], [
+        { fromUnit: "page", toUnit: "sheet", factor: 0.5 },
+      ], []).qty,
+    ).toBe(1473);
+    // Consumption mirrors capacity: 1473 pages take 736.5 sheets.
+    const deltas = decrementStock(
+      [{ itemId: "print", qty: 1473 } as SaleLine],
+      catalog,
+      [],
+      paperUoms,
+    );
+    expect(deltas.find((d) => d.id === "paper")?.newStock).toBeCloseTo(0, 6);
+    expect(deltas.find((d) => d.id === "toner")?.newStock).toBe(0);
+  });
+
   it("returns limiting component", () => {
     const a = item({ id: "a", name: "A", stock: 10 });
     const b = item({ id: "b", name: "B", stock: 5 });

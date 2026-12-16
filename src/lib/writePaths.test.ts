@@ -166,6 +166,113 @@ describe("buildSaleWrite", () => {
     expect(b.salePayload.total).toBe(0);
   });
 
+  it("stamps unitFactor from the LINE unit via item.units ratios (cart UOM change)", () => {
+    // A pack is only defined by the item's own units[] ratio (20 sheets) —
+    // no central conversion row and no category ratios. The cart repriced
+    // the line per pack; the snapshot factor must still be pack->base (20),
+    // or the server (which trusts unitFactor blindly) issues 1 pack = 1 sheet.
+    const packItem = {
+      ...baseItem,
+      id: "i1",
+      baseUnit: "sheet",
+      saleUnit: "sheet",
+      units: [
+        { code: "sheet", label: "Sheet", ratio: 1 },
+        { code: "pack", label: "Pack", ratio: 20 },
+      ],
+    } as unknown as Item;
+    const b = buildSaleWrite({
+      ...input,
+      items: [packItem],
+      lines: [{ itemId: "i1", name: "Paper", qty: 2, unit: "pack", unitPrice: 30000, discountPct: 0 }],
+      conversions: [],
+      uoms: [
+        { code: "sheet", discrete: true },
+        { code: "pack", discrete: true },
+      ],
+    } as unknown as CheckoutInput);
+    const lines = b.salePayload.lines as { unit?: string; unitPrice: number; unitFactor: number }[];
+    expect(lines[0].unit).toBe("pack");
+    expect(lines[0].unitPrice).toBe(30000);
+    expect(lines[0].unitFactor).toBe(20);
+  });
+
+  it("validates fractional qty against the LINE unit, not the item sale unit", () => {
+    const kgItem = {
+      ...baseItem,
+      id: "i1",
+      baseUnit: "pc",
+      saleUnit: "pc",
+      allowDecimalQty: false,
+    } as unknown as Item;
+    const uoms = [
+      { code: "pc", discrete: true },
+      { code: "kg", discrete: false },
+    ];
+    // 1.5 kg is sellable even though the item's sale unit (pc) is discrete.
+    expect(() =>
+      buildSaleWrite({
+        ...input,
+        items: [kgItem],
+        lines: [{ itemId: "i1", name: "A", qty: 1.5, unit: "kg", unitPrice: 100, discountPct: 0 }],
+        uoms,
+        conversions: [],
+      } as unknown as CheckoutInput)
+    ).not.toThrow();
+    // 1.5 pc is not, even though kg would allow it.
+    expect(() =>
+      buildSaleWrite({
+        ...input,
+        items: [kgItem],
+        lines: [{ itemId: "i1", name: "A", qty: 1.5, unit: "pc", unitPrice: 100, discountPct: 0 }],
+        uoms,
+        conversions: [],
+      } as unknown as CheckoutInput)
+    ).toThrow(/whole number/i);
+  });
+
+  it("stamps the creation-time unitFactor so offline replay survives stripped UOM rows", () => {
+    // Sheet/page only convert through same-category reference ratios.
+    // Offline replay (syncEngine) re-attaches lean {code,discrete} UOM rows
+    // with LIVE conversions — the factor must already be on the queued line.
+    const printItem = {
+      ...baseItem,
+      id: "i1",
+      baseUnit: "page",
+      saleUnit: "page",
+      units: [{ code: "page", label: "Page", ratio: 1 }],
+    } as unknown as Item;
+    const paperUoms = [
+      { code: "page", discrete: true, categoryId: "paper", ratio: 0.5 },
+      { code: "sheet", discrete: true, categoryId: "paper", ratio: 1 },
+    ];
+    const cart = {
+      ...input,
+      items: [printItem],
+      lines: [{ itemId: "i1", name: "Print", qty: 3, unit: "sheet", unitPrice: 1000, discountPct: 0 }],
+      conversions: [],
+      uoms: paperUoms,
+    } as unknown as CheckoutInput;
+    const stamped = stampCheckoutInput(cart);
+    expect(stamped.lines[0].unit).toBe("sheet");
+    expect(stamped.lines[0].unitFactor).toBe(2);
+    // Instant offline receipt carries the same stamped lines.
+    expect(buildLocalSale(stamped, "q1").lines[0].unitFactor).toBe(2);
+    // Replay with lean live UOM rows (no ratio/category) and no conversions:
+    // the server totals still come from qty x unitPrice, and stock must
+    // still issue 3 sheets x 2 = 6 pages via the stamped factor.
+    const replayed = buildSaleWrite({
+      ...stamped,
+      conversions: [],
+      uoms: [
+        { code: "page", discrete: true },
+        { code: "sheet", discrete: true },
+      ],
+    } as unknown as CheckoutInput);
+    const lines = replayed.salePayload.lines as { unitFactor: number }[];
+    expect(lines[0].unitFactor).toBe(2);
+  });
+
   it("preserves a stamped number verbatim across builds (offline/replay)", () => {
     const stamped = stampCheckoutInput(input);
     expect(stamped.documentNumber).toMatch(/^RPB-[A-Z]\d{6}[A-Z]\d{6}[A-Z]$/);

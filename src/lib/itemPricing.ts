@@ -1,4 +1,4 @@
-import { convertPrice } from "@/lib/uom";
+import { convertPrice, type UomEdge } from "@/lib/uom";
 import type { UnitConversion } from "@/types";
 
 type Conversions = Pick<UnitConversion, "fromUnit" | "toUnit" | "factor">[];
@@ -49,6 +49,7 @@ export function saleUnitCost(opts: {
   fallbackUom?: string | null;
   conversions: Conversions;
   uoms?: Uoms;
+  extraEdges?: UomEdge[];
 }): number {
   const from = opts.costUom || opts.fallbackUom || "";
   const to = opts.saleUom || opts.fallbackUom || "";
@@ -58,7 +59,8 @@ export function saleUnitCost(opts: {
     from,
     to,
     opts.conversions,
-    opts.uoms ?? []
+    opts.uoms ?? [],
+    opts.extraEdges ?? []
   );
   return conv.ok ? conv.value : opts.cost;
 }

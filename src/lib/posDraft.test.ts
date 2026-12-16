@@ -193,6 +193,9 @@ describe("reconcilePosDraftLines", () => {
       [item({ id: "i1", name: "New name", price: 75, saleUnit: "box" })]
     );
     expect(result.dropped).toBe(0);
+    // unitFactor is deliberately NOT carried over: it belonged to the
+    // saved line's unit, which reconcile resets to the sale unit — a
+    // stale factor would corrupt stock math preferred over live factors.
     expect(result.lines).toEqual([
       {
         itemId: "i1",
@@ -200,7 +203,6 @@ describe("reconcilePosDraftLines", () => {
         unitPrice: 75,
         qty: 3,
         discountPct: 15,
-        unitFactor: 6,
         unit: "box",
       },
     ]);

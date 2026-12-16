@@ -62,7 +62,7 @@ export default function Inventory() {
 
   /** The item's cost in its SELLING unit - the only figure comparable with the price. */
   const costInSaleUnit = (it: Item): number => {
-    const raw = computeItemCost(it, items);
+    const raw = computeItemCost(it, items, conversions, uoms);
     // A kit's total is already per produced unit.
     if (it.bom && it.bom.length > 0) return raw;
     return saleUnitCost({
@@ -413,7 +413,7 @@ export default function Inventory() {
                 </thead>
                 <tbody>
                   {filtered.map((it) => {
-                    const rawCost = computeItemCost(it, items);
+                    const rawCost = computeItemCost(it, items, conversions, uoms);
                     const cost = costInSaleUnit(it);
                     const margin = marginPercent(it.price, cost);
                     const meta = ITEM_TYPE_META[it.itemType];
@@ -423,7 +423,7 @@ export default function Inventory() {
                     const isProductWithBom =
                       it.itemType === "product" && !!it.bom && it.bom.length > 0;
                     const producible = isProductWithBom
-                      ? producibleFromBOM(it, items, activeSharingMappings)
+                      ? producibleFromBOM(it, items, activeSharingMappings, conversions, uoms)
                       : { qty: 0 };
                     // On-hand in the unit the shop sells in, remainder in base.
                     const stockView = stocked
@@ -610,7 +610,7 @@ export default function Inventory() {
                   const isProductWithBom =
                     it.itemType === "product" && !!it.bom && it.bom.length > 0;
                   const producible = isProductWithBom
-                    ? producibleFromBOM(it, items, activeSharingMappings)
+                    ? producibleFromBOM(it, items, activeSharingMappings, conversions, uoms)
                     : { qty: 0 };
                   const stockView = stockInSaleUnit({
                     stock: it.stock,

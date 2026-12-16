@@ -663,7 +663,22 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
     }
   };
 
-  const baseUnitForSave = () => (source ? form.baseUnit : form.saleUnit);
+  const baseUnitForSave = () => {
+    // Base-unit rule: Sale UOM first, else Purchase UOM. A BOM product
+    // holds no stock of its own (its components do), so its base always
+    // derives this way — sale-time conversion is then identity and its
+    // capacity reads in saleable units. (Base = sheet on a per-page
+    // print product double-converts every sale and reads capacity in
+    // sheets.) Tracked-stock items keep their saved base instead: their
+    // movement history is denominated in it.
+    const derived = form.saleUnit || form.purchaseUnit;
+    if (!source) return derived || form.saleUnit;
+    if (cloneFrom && form.saleUnit !== (source.saleUnit || source.baseUnit)) {
+      return form.saleUnit;
+    }
+    if (effectiveItemType === "product") return derived || form.baseUnit;
+    return form.baseUnit;
+  };
   const purchaseUnitForSave = () => (isGoods ? form.purchaseUnit : form.saleUnit);
 
   const findIdenticalItem = (canon: { price: number; cost: number }): Item | null => {

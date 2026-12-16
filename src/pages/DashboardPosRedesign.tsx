@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   DollarSign,
   Smartphone,
+  ChevronDown,
   Landmark,
   Wallet,
   FileText,
@@ -38,7 +39,7 @@ import {
   useStockSharingConfig,
   useStockSharingMappings,
 } from "@/hooks/useStockSharing";
-import { isUomDiscrete } from "@/lib/uom";
+import { isUomDiscrete, isWhole } from "@/lib/uom";
 import { useCustomers } from "@/hooks/useCustomers";
 import { useShopSettings, useUpdateShopSettings } from "@/hooks/useShopSettings";
 import { useEmployees } from "@/hooks/useEmployees";
@@ -65,7 +66,7 @@ import {
 } from "@/types";
 import { cn, formatCurrency, formatNumber, formatIntegerWithCommas, formatAmountInput, wrapByWords, toErrorMessage } from "@/lib/utils";
 import { currencyByCode } from "@/lib/referenceData";
-import { computeTotals, maxLoyaltyRedeemPoints, producibleFromBOM } from "@/lib/pos";
+import { cartLineUnitOptions, computeCartCost, computeTotals, maxLoyaltyRedeemPoints, priceForCartUnit, producibleFromBOM } from "@/lib/pos";
 import { availableStockWithSharing } from "@/lib/stockSharing";
 import { holdHint } from "@/lib/businessClues";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
@@ -98,8 +99,8 @@ export default function DashboardPosRedesign() {
   const ctx = useOutletContext<AppOutletContext | undefined>();
   const sidebarCollapsed = ctx?.collapsed ?? false;
   const { data: items = [], isLoading: itemsLoading } = useItems();
-  const { data: uoms = [] } = useUoms();
-  const { data: conversions = [] } = useUnitConversions();
+  const { data: uoms = [], isLoading: uomsLoading } = useUoms();
+  const { data: conversions = [], isLoading: conversionsLoading } = useUnitConversions();
   const { data: sharingMappings = [] } = useStockSharingMappings();
   const { data: sharingConfig } = useStockSharingConfig();
   const activeSharingMappings =
@@ -135,7 +136,7 @@ export default function DashboardPosRedesign() {
     if (item.productCategory === "service") return "Service";
     if (item.itemType === "product") {
       if (item.bom && item.bom.length > 0) {
-        const { qty } = producibleFromBOM(item, items, activeSharingMappings);
+        const { qty } = producibleFromBOM(item, items, activeSharingMappings, conversions, uoms);
         return `Can make: ${qty} ${item.baseUnit}`;
       }
       return "Made to order";
@@ -355,14 +356,16 @@ export default function DashboardPosRedesign() {
     if (!cart.length) return toast.error("Cart is empty");
     if (cart.some((l) => l.qty <= 0))
       return toast.error("One or more items have a blank / zero quantity — fix them before checkout");
-    // Central UOM gate (§4-7): discrete sale UOMs reject fractional qtys.
+    // Central UOM gate (§4-7): discrete line UOMs reject fractional qtys.
+    // Judged in the line's chosen unit, not the item's sale unit — the
+    // per-line dropdown is what makes this line's qty meaningful.
     {
       const { validateTransactionQty } = await import("@/lib/uom");
       for (const l of cart) {
         const it = items.find((i) => i.id === l.itemId);
         const check = validateTransactionQty(
           l.qty,
-          it?.saleUnit || it?.baseUnit || "pc",
+          l.unit || it?.saleUnit || it?.baseUnit || "pc",
           uoms,
           { itemAllowDecimalQty: it?.allowDecimalQty, label: it?.name || "Item" }
         );
@@ -516,6 +519,8 @@ export default function DashboardPosRedesign() {
       return { ...l, imageUrl: it?.imageUrl };
     });
     setCart(withMeta);
+    setRawQtyMap({});
+    setRawDiscountMap({});
     setOrderDiscountPct(t.orderDiscountPct);
     setCustomerId(t.customerId || "");
     setShowHeldPanel(false);
@@ -533,11 +538,31 @@ export default function DashboardPosRedesign() {
 
   const draftRestored = useRef(false);
   useEffect(() => {
-    if (draftRestored.current || itemsLoading) return;
+    if (draftRestored.current || itemsLoading || uomsLoading || conversionsLoading) return;
     draftRestored.current = true;
     if (!initialDraft.lines.length) return;
     const { lines, dropped } = reconcilePosDraftLines(initialDraft.lines, items);
-    setCart(lines.map((line) => ({ ...line, imageUrl: items.find((i) => i.id === line.itemId)?.imageUrl })));
+    setCart(lines.map((line) => {
+      const item = items.find((i) => i.id === line.itemId);
+      const imageUrl = item?.imageUrl;
+      // Mirror of Dashboard: reconcile resets to the sale unit; a draft
+      // line switched to another unit keeps it, repriced from the item's
+      // current price basis (never silently reinterpreted).
+      const saved = initialDraft.lines.find((d) => d.itemId === line.itemId);
+      if (item && saved?.unit) {
+        const stillOffered = cartLineUnitOptions(item, conversions, uoms)
+          .some((o) => o.code.toLowerCase() === saved.unit!.trim().toLowerCase());
+        if (stillOffered) {
+          return {
+            ...line,
+            unit: saved.unit,
+            unitPrice: priceForCartUnit(item, saved.unit, conversions, uoms) ?? saved.unitPrice,
+            imageUrl,
+          };
+        }
+      }
+      return { ...line, imageUrl };
+    }));
     if (dropped > 0) {
       toast.info(
         dropped === 1
@@ -545,7 +570,7 @@ export default function DashboardPosRedesign() {
           : `${dropped} items from your saved ticket are no longer available and were removed`,
       );
     }
-  }, [itemsLoading, items, initialDraft]);
+  }, [itemsLoading, uomsLoading, conversionsLoading, items, uoms, conversions, initialDraft]);
 
   useEffect(() => {
     savePosDraft(draftStorage, { lines: cart, customerId, orderDiscountPct, orderDiscountAmount, loyaltyRedeem });
@@ -749,7 +774,7 @@ export default function DashboardPosRedesign() {
                 const stockLabel = stockLabelFor(item);
                 const canMake =
                   item.itemType === "product" && item.bom && item.bom.length > 0
-                    ? producibleFromBOM(item, items, activeSharingMappings).qty
+                    ? producibleFromBOM(item, items, activeSharingMappings, conversions, uoms).qty
                     : null;
                 const availableStock = availableStockWithSharing(
                   item.id,
@@ -954,10 +979,8 @@ export default function DashboardPosRedesign() {
                               <div key={i}>{line}</div>
                             ))}
                           </div>
-                          <div>
-                            {allowLineDiscount && (
-                              <div className="flex items-center gap-1 mt-0.5">
-                                {discountType === "percentage" ? (
+                          <div className="flex items-center gap-1 mt-0.5">
+                            {allowLineDiscount && (discountType === "percentage" ? (
                                   <div className="flex items-center h-5 rounded border bg-transparent px-1">
                                     <input
                                       type="text"
@@ -1025,12 +1048,10 @@ export default function DashboardPosRedesign() {
                                       )}
                                     />
                                   </div>
-                                )}
-                                <button onClick={() => removeLine(l.itemId)} className="text-ink-mute hover:text-danger ml-0.5">
+                                ))}
+                                <button type="button" aria-label={`Remove ${l.name} from ticket`} title="Remove line" onClick={() => removeLine(l.itemId)} className="text-ink-mute hover:text-danger ml-0.5">
                                   <Trash2 className="w-2.5 h-2.5" />
                                 </button>
-                              </div>
-                            )}
                           </div>
                         </div>
                       </td>
@@ -1038,7 +1059,7 @@ export default function DashboardPosRedesign() {
                         {(() => {
                           const it = items.find((i) => i.id === l.itemId);
                           const allowDec = !isUomDiscrete(
-                            it?.saleUnit || it?.baseUnit || "pc",
+                            l.unit || it?.saleUnit || it?.baseUnit || "pc",
                             uoms,
                             it?.allowDecimalQty
                           );
@@ -1048,15 +1069,40 @@ export default function DashboardPosRedesign() {
                               ? raw
                               : l.qty === 0
                               ? ""
-                              : allowDec
+                              : allowDec || !isWhole(l.qty)
                               ? String(l.qty)
                               : formatIntegerWithCommas(l.qty);
+                          const qtyUnitCode =
+                            l.unit || it?.saleUnit || it?.baseUnit || "";
+                          const qtyUnitLabel = qtyUnitCode
+                            ? uoms.find(
+                                (u) => u.code.toLowerCase() === qtyUnitCode.trim().toLowerCase(),
+                              )?.name || qtyUnitCode
+                            : "";
+                          const unitOptions = it
+                            ? cartLineUnitOptions(it, conversions, uoms)
+                            : [];
+                          // Option codes are normalised (lowercase) but a
+                          // stored line code may not be, so match
+                          // case-insensitively or the same unit lists twice.
+                          const currentUnitOption = unitOptions.find(
+                            (o) =>
+                              o.code.toLowerCase() ===
+                              qtyUnitCode.trim().toLowerCase(),
+                          );
+                          if (qtyUnitCode && !currentUnitOption) {
+                            unitOptions.unshift({
+                              code: qtyUnitCode,
+                              label: qtyUnitLabel || qtyUnitCode,
+                            });
+                          }
                           return (
+                            <>
                             <input
                               type="text"
                               inputMode={allowDec ? "decimal" : "numeric"}
                               placeholder="0"
-                              aria-label={`Quantity for ${l.name}`}
+                              aria-label={`Quantity for ${l.name}${qtyUnitLabel ? ` (${qtyUnitLabel})` : ""}`}
                               value={display}
                               onChange={(e) => {
                                 let val = e.target.value;
@@ -1139,6 +1185,73 @@ export default function DashboardPosRedesign() {
                                 l.qty === 0 && "border-warning/60 text-warning-ink"
                               )}
                             />
+                            {qtyUnitCode && (
+                              <div className="relative mt-0.5 inline-flex w-16 max-w-full items-center justify-center">
+                                <select
+                                  value={currentUnitOption?.code ?? qtyUnitCode}
+                                  disabled={unitOptions.length <= 1}
+                                  onChange={(e) => {
+                                    const nextUnit = e.target.value;
+                                    if (nextUnit.toLowerCase() === qtyUnitCode.toLowerCase()) return;
+                                    if (!it) return;
+                                    const nextLabel =
+                                      unitOptions.find((o) => o.code === nextUnit)?.label || nextUnit;
+                                    if (
+                                      isUomDiscrete(nextUnit, uoms, it.allowDecimalQty) &&
+                                      Math.abs(l.qty - Math.round(l.qty)) > 1e-9
+                                    ) {
+                                      toast.error(`Quantity for ${l.name} must be a whole number in ${nextLabel} — adjust the quantity first`);
+                                      return;
+                                    }
+                                    const nextPrice = priceForCartUnit(it, nextUnit, conversions, uoms);
+                                    if (nextPrice === null) {
+                                      toast.error(`No price conversion for ${l.name} in ${nextLabel} — unit unchanged`);
+                                      return;
+                                    }
+                                    setCart((c) =>
+                                      c.map((x) => {
+                                        if (x.itemId !== l.itemId) return x;
+                                        // Amount-mode discount is a per-unit currency amount, not a pct: preserve the amount against the new price.
+                                        let discountPct = x.discountPct;
+                                        if (discountType === "amount") {
+                                          const amount = x.unitPrice * (x.discountPct / 100);
+                                          discountPct = nextPrice > 0
+                                            ? Math.max(0, Math.min(100, (amount / nextPrice) * 100))
+                                            : 0;
+                                        }
+                                        return { ...x, unit: nextUnit, unitPrice: nextPrice, discountPct };
+                                      }),
+                                    );
+                                    setRawQtyMap((m) => {
+                                      const n = { ...m };
+                                      delete n[l.itemId];
+                                      return n;
+                                    });
+                                    setRawDiscountMap((m) => {
+                                      const n = { ...m };
+                                      delete n[l.itemId];
+                                      return n;
+                                    });
+                                  }}
+                                  aria-label={`Unit for ${l.name}`}
+                                  title={qtyUnitLabel || undefined}
+                                  className={cn(
+                                    "w-full cursor-pointer appearance-none truncate rounded-sm bg-transparent py-0 pl-1 text-center text-[9px] leading-tight text-ink-mute outline-none focus-visible:ring-1 focus-visible:ring-brand disabled:cursor-default",
+                                    unitOptions.length > 1 ? "pr-3" : "pr-1",
+                                  )}
+                                >
+                                  {unitOptions.map((o) => (
+                                    <option key={o.code} value={o.code}>
+                                      {o.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                {unitOptions.length > 1 && (
+                                  <ChevronDown className="pointer-events-none absolute right-0.5 h-2.5 w-2.5 shrink-0 text-ink-mute" />
+                                )}
+                              </div>
+                            )}
+                            </>
                           );
                         })()}
                       </td>
@@ -1219,7 +1332,7 @@ export default function DashboardPosRedesign() {
             <div className="text-[9px] text-ink-mute uppercase tracking-widest flex justify-between">
               <span>COGS (admin/manager)</span>
               <span className="num">
-                {formatNumber(cart.reduce((s, l) => { const it = items.find((i) => i.id === l.itemId); return s + (it?.cost || 0) * l.qty; }, 0), settings?.currency)}
+                {formatNumber(computeCartCost(cart, items, conversions, uoms), settings?.currency)}
               </span>
             </div>
           )}

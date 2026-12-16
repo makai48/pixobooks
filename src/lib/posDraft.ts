@@ -160,8 +160,12 @@ export function reconcilePosDraftLines(
       continue;
     }
     const unit = (item.saleUnit || item.baseUnit || "").trim();
+    // A stamped factor belongs to the SAVED line's unit at save time;
+    // reconcile resets the unit to the item's sale unit, so the stale
+    // factor must not survive (stock math prefers a stamped factor).
+    const { unitFactor: _staleFactor, ...rest } = line;
     next.push({
-      ...line,
+      ...rest,
       name: item.name,
       unitPrice: item.price,
       ...(unit ? { unit } : {}),
