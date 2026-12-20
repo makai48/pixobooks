@@ -17,8 +17,10 @@ import { recognisedSaleCost } from "@/lib/itemPricing";
 import { cn, formatCurrency, toErrorMessage, uid } from "@/lib/utils";
 import { currencyByCode } from "@/lib/referenceData";
 import { itemHint } from "@/lib/businessClues";
+import { tracksStock } from "@/lib/itemKind";
 import { processImageFile } from "@/lib/imageUpload";
 import { useDialogA11y } from "@/lib/useDialogA11y";
+import { useAuth } from "@/hooks/useAuth";
 import SearchableSelect from "./SearchableSelect";
 import SupplierModal from "@/components/features/suppliers/SupplierModal";
 import BarcodeScanButton from "@/components/common/BarcodeScanButton";
@@ -225,6 +227,12 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
   const { data: suppliersRegister = [], refetch: refetchSuppliers } = useSuppliers();
   const upsert = useUpsertItem();
   const panelRef = useDialogA11y<HTMLDivElement>(onClose);
+  // Cost figures (direct cost, kit roll-up) are withheld unless cleared.
+  const { canViewCosts, can } = useAuth();
+  // Editing a bill of materials is its own grant; the item-edit umbrella
+  // and settings access stay accepted.
+  const canEditBom =
+    can("inventory.bom") || can("inventory.edit") || can("settings.manage");
 
   const source = item || cloneFrom;
 
@@ -664,20 +672,17 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
   };
 
   const baseUnitForSave = () => {
-    // Base-unit rule: Sale UOM first, else Purchase UOM. A BOM product
-    // holds no stock of its own (its components do), so its base always
-    // derives this way — sale-time conversion is then identity and its
-    // capacity reads in saleable units. (Base = sheet on a per-page
-    // print product double-converts every sale and reads capacity in
-    // sheets.) Tracked-stock items keep their saved base instead: their
-    // movement history is denominated in it.
+    // Base-unit rule (owner): base = Sales UOM, else Purchase UOM — for
+    // every item type. A base that matches neither (the classic clone
+    // trap: sheet-based base on a per-page product) double-converts
+    // every sale and mislabels stock/capacity. The save path below
+    // re-denominates stock/threshold from the quantity unit into this
+    // base and blocks the save when no conversion resolves, so tracked
+    // items re-denominate safely; their movement history stays in the
+    // old denomination (hence the stocktake warning on save).
     const derived = form.saleUnit || form.purchaseUnit;
     if (!source) return derived || form.saleUnit;
-    if (cloneFrom && form.saleUnit !== (source.saleUnit || source.baseUnit)) {
-      return form.saleUnit;
-    }
-    if (effectiveItemType === "product") return derived || form.baseUnit;
-    return form.baseUnit;
+    return derived || form.baseUnit;
   };
   const purchaseUnitForSave = () => (isGoods ? form.purchaseUnit : form.saleUnit);
 
@@ -809,6 +814,16 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
       toast.success(
         cloneFrom ? "Cloned as new item" : item ? "Item updated" : "Item added"
       );
+      if (
+        item &&
+        baseUnit !== (source?.baseUnit || "") &&
+        tracksStock(source) &&
+        Number(source?.stock) !== 0
+      ) {
+        toast.warning(
+          `Base unit changed to ${baseUnit} — run a stocktake to re-baseline historical movements (they stay in ${source?.baseUnit}).`,
+        );
+      }
       onClose();
     } catch (err) {
       const { isOfflineQueuedError } = await import("@/hooks/useOfflineQueue");
@@ -1564,7 +1579,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                   </div>
                 </div>
 
-                {!isService && (
+                {canViewCosts && !isService && (
                   <div className="paired-row" id="costOfSaleRow">
                     <div>
                       <div className="row-meta-title">Cost of Sale</div>
@@ -1674,7 +1689,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
             </section>
 
             {/* 6. Bill of Materials (Kits only) */}
-            {isKit && (
+            {isKit && canEditBom && (
               <section className="section-block" id="bomSectionWrapper">
                 <div className="section-header">
                   <div>
@@ -1768,6 +1783,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                         />
                         <SearchableSelect
                           id={`bom-${row.key}-unit`}
+                          wideMenu
                           invalid={isInvalid(row.key, "unit")}
                           onChange={(v) => {
                             setBomRows((rows) =>
@@ -1817,6 +1833,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                       </div>
                     ))}
                   </div>
+                  {canViewCosts && (
                   <div className="bom-summary-bar">
                     <span style={{ fontSize: 12, color: "var(--ios-secondary-label)" }}>
                       Kit Assembly Cost Roll-up:
@@ -1846,6 +1863,7 @@ export default function ItemModal({ item, cloneFrom, onClose }: Props) {
                       </span>
                     </div>
                   </div>
+                  )}
                 </div>
               </section>
             )}

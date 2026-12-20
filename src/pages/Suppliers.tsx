@@ -18,11 +18,15 @@ import { useAuth } from "@/hooks/useAuth";
 import SupplierModal from "@/components/features/suppliers/SupplierModal";
 import StatCard from "@/components/ui/StatCard";
 import type { SupplierRecord } from "@/types";
-import { formatCurrency, toErrorMessage } from "@/lib/utils";
+import { cn, formatCurrency, toErrorMessage } from "@/lib/utils";
+import { canSeeSupplierContacts, supplierSearchFields } from "@/lib/fieldVisibility";
 import QueryErrorState from "@/components/common/QueryErrorState";
 
 export default function Suppliers() {
   const { can } = useAuth();
+  // Supplier names stay visible to anyone who can view suppliers; contact
+  // details and location are a separate clearance (fieldVisibility.ts).
+  const canSeeContacts = canSeeSupplierContacts(can);
   const { data: suppliers = [], isLoading, isError, error, refetch } = useSuppliers();
   const { data: settings } = useShopSettings();
   const del = useDeleteSupplier();
@@ -37,12 +41,12 @@ export default function Suppliers() {
     return suppliers.filter(
       (s) =>
         s.name.toLowerCase().includes(query) ||
-        (s.email || "").toLowerCase().includes(query) ||
-        (s.location || "").toLowerCase().includes(query) ||
-        (s.contactPerson || "").toLowerCase().includes(query) ||
+        supplierSearchFields(s, canSeeContacts).some((field) =>
+          field.toLowerCase().includes(query)
+        ) ||
         (s.items || []).some((it) => it.itemName.toLowerCase().includes(query))
     );
-  }, [suppliers, q]);
+  }, [suppliers, q, canSeeContacts]);
 
   const canManage = can("suppliers.manage");
   const canDelete = can("suppliers.delete");
@@ -57,10 +61,12 @@ export default function Suppliers() {
 
   return (
     <div className="supplier-page p-2.5 md:p-6 space-y-2 md:space-y-4">
-      <div className="grid grid-cols-3 gap-1.5 md:gap-3">
+      <div className={cn("grid gap-1.5 md:gap-3", canSeeContacts ? "grid-cols-3" : "grid-cols-2")}>
         <StatCard label="Suppliers" value={String(suppliers.length)} />
         <StatCard label="Items supplied" value={String(totals.items)} tone="cyan" />
-        <StatCard label="With contacts" value={String(totals.contacts)} />
+        {canSeeContacts && (
+          <StatCard label="With contacts" value={String(totals.contacts)} />
+        )}
       </div>
 
       <div className="paper-card p-2.5 md:p-4 flex items-center gap-1.5 md:gap-3">
@@ -144,25 +150,25 @@ export default function Suppliers() {
                   <div className="font-display font-bold text-xs md:text-base truncate leading-tight">
                     {s.name}
                   </div>
-                  {s.contactPerson && (
+                  {canSeeContacts && s.contactPerson && (
                     <div className="text-[9px] md:text-xs text-ink-mute truncate">
                       {s.contactPerson}
                     </div>
                   )}
                   <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5 md:mt-1 text-[9px] md:text-[11px] text-ink-soft">
-                    {s.email && (
+                    {canSeeContacts && s.email && (
                       <span className="inline-flex min-w-0 items-start gap-1">
                         <Mail className="mt-0.5 w-2.5 h-2.5 md:w-3 md:h-3 shrink-0" />{" "}
                         <span className="break-all">{s.email}</span>
                       </span>
                     )}
-                    {s.phone && (
+                    {canSeeContacts && s.phone && (
                       <span className="inline-flex items-center gap-1">
                         <Phone className="w-2.5 h-2.5 md:w-3 md:h-3 shrink-0" /> {s.phone}
                       </span>
                     )}
                   </div>
-                  {s.location && (
+                  {canSeeContacts && s.location && (
                     <div className="inline-flex items-center gap-1 text-[9px] md:text-[11px] text-ink-mute mt-0.5 md:mt-1 truncate max-w-full">
                       <MapPin className="w-2.5 h-2.5 md:w-3 md:h-3 shrink-0" /> {s.location}
                     </div>

@@ -43,6 +43,12 @@ import {
   type InviteEmployeeResult,
   type InviteDelivery,
 } from "@/hooks/useEmployees";
+import { useBranches } from "@/hooks/useBranches";
+import {
+  useSaveStaffMobility,
+  useStaffMobility,
+  type StaffMobilityState,
+} from "@/hooks/useStaffMobility";
 import { useAuth } from "@/hooks/useAuth";
 import { useShopSettings, useUpdateShopSettings } from "@/hooks/useShopSettings";
 import { supabase } from "@/lib/supabase";
@@ -93,7 +99,7 @@ import type { LucideIcon } from "lucide-react";
 import { toErrorMessage } from "@/lib/utils";
 import "./employees.css";
 
-type TabKey = "profile" | "payroll" | "attendance" | "permissions";
+type TabKey = "profile" | "payroll" | "attendance" | "permissions" | "access";
 
 export default function Employees() {
   const { profile, can, isAppAdmin } = useAuth();
@@ -593,6 +599,7 @@ export default function Employees() {
                 { k: "payroll", label: "Payroll", icon: Wallet, perms: ["employees.payroll", "payroll.view"] },
                 { k: "attendance", label: "Attendance", icon: CalendarDays, perms: ["employees.attendance", "attendance.view"] },
                 { k: "permissions", label: "Permissions", icon: Shield, perms: ["employees.manage", "users.permissions"] },
+                { k: "access", label: "Branches & access", icon: Home, perms: ["employees.manage", "users.permissions"] },
               ] as { k: TabKey; label: string; icon: import("lucide-react").LucideIcon; perms: Permission[] }[]
             )
               .filter((t) => t.perms.some((p) => can(p)))
@@ -629,6 +636,7 @@ export default function Employees() {
             {tab === "payroll" && <PayrollTab key={selected.id} employee={selected} />}
             {tab === "attendance" && <AttendanceTab key={selected.id} employee={selected} />}
             {tab === "permissions" && <PermissionsTab key={selected.id} employee={selected} />}
+            {tab === "access" && <StaffMobilityTab key={selected.id} employee={selected} />}
           </div>
         </div>
       ) : (
@@ -2322,6 +2330,214 @@ function PermissionsTab({ employee }: { employee: Employee }) {
           ) : (
             <span className="text-xs text-ink-mute">View only</span>
           )}
+        </div>
+      </fieldset>
+    </div>
+  );
+}
+
+function StaffMobilityTab({ employee }: { employee: Employee }) {
+  const { can } = useAuth();
+  const canEdit = can("employees.manage") || can("users.permissions");
+  const { data: branches = [] } = useBranches();
+  const { data: saved } = useStaffMobility(employee.id);
+  const save = useSaveStaffMobility();
+  const [allBranches, setAllBranches] = useState(false);
+  const [branchIds, setBranchIds] = useState<string[]>([]);
+  const [primaryBranch, setPrimaryBranch] = useState("");
+  const [overrides, setOverrides] = useState<StaffMobilityState["overrides"]>([]);
+  const [payroll, setPayroll] = useState<StaffMobilityState["payroll"]>([]);
+  const [effectiveFrom, setEffectiveFrom] = useState(localISODate(new Date()));
+  const [reason, setReason] = useState("");
+  const [overridePermission, setOverridePermission] = useState<Permission>(ALL_PERMISSION_KEYS[0]);
+  const [overrideEffect, setOverrideEffect] = useState<"grant" | "deny">("grant");
+  const [payrollBranch, setPayrollBranch] = useState("");
+  const [salary, setSalary] = useState<EmployeeSalary>(() => employee.salary || {
+    base: 0,
+    currency: "USD",
+    payCycle: "monthly",
+    allowances: [],
+  });
+
+  useEffect(() => {
+    if (!saved) return;
+    const all = saved.access.find((entry) => entry.allBranches);
+    setAllBranches(Boolean(all));
+    setBranchIds(saved.access.filter((entry) => !entry.allBranches && entry.branchId).map((entry) => entry.branchId!));
+    setPrimaryBranch(saved.access.find((entry) => entry.isPrimary)?.branchId || "");
+    setOverrides(saved.overrides);
+    setPayroll(saved.payroll);
+  }, [saved]);
+
+  const toggleBranch = (id: string) => {
+    setBranchIds((current) => {
+      const next = current.includes(id) ? current.filter((value) => value !== id) : [...current, id];
+      if (!primaryBranch && next.length) setPrimaryBranch(next[0]);
+      if (primaryBranch === id && !next.includes(id)) setPrimaryBranch(next[0] || "");
+      return next;
+    });
+  };
+
+  const addOverride = () => {
+    setOverrides((current) => [
+      ...current.filter((entry) => !(entry.permission === overridePermission && entry.branchId === (primaryBranch || null))),
+      {
+        branchId: primaryBranch || null,
+        permission: overridePermission,
+        effect: overrideEffect,
+        validFrom: effectiveFrom,
+      },
+    ]);
+  };
+
+  const removeOverride = (permission: Permission, branchId: string | null) => {
+    setOverrides((current) => current.filter((entry) => !(entry.permission === permission && entry.branchId === branchId)));
+  };
+
+  const addPayroll = () => {
+    const branchId = payrollBranch || (allBranches ? null : primaryBranch || null);
+    setPayroll((current) => [
+      ...current.filter((entry) => entry.branchId !== branchId),
+      { branchId, salary, validFrom: effectiveFrom },
+    ]);
+  };
+
+  const saveMobility = () => {
+    if (!allBranches && branchIds.length === 0) {
+      toast.error("Choose at least one branch or allow access to all branches");
+      return;
+    }
+    const access = allBranches
+      ? [{ branchId: null, allBranches: true, isPrimary: true, validFrom: effectiveFrom }]
+      : branchIds.map((branchId) => ({
+          branchId,
+          allBranches: false,
+          isPrimary: branchId === primaryBranch,
+          validFrom: effectiveFrom,
+        }));
+    save.mutate(
+      { userId: employee.id, state: { access, overrides, payroll }, effectiveFrom, reason },
+      {
+        onSuccess: () => {
+          toast.success(`Branch access saved for ${employee.name}`);
+          setReason("");
+        },
+        onError: (error) => toast.error(toErrorMessage(error, "Could not save branch access")),
+      },
+    );
+  };
+
+  return (
+    <div className="space-y-2 md:space-y-4">
+      <TabHeader
+        icon={Home}
+        kicker="Branches & access"
+        title={employee.name}
+        meta={allBranches ? "All branches" : `${branchIds.length} branch${branchIds.length === 1 ? "" : "es"}`}
+      />
+      {!canEdit && (
+        <div className="text-[10px] md:text-xs text-ink-mute">View only — staff mobility requires employees.manage or users.permissions.</div>
+      )}
+
+      <fieldset disabled={!canEdit || save.isPending} className="space-y-2 md:space-y-4 border-0 p-0 m-0 min-w-0">
+        <section className="paper-card p-2.5 md:p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] uppercase tracking-widest text-ink-mute">Branch access</div>
+              <div className="text-xs md:text-sm font-semibold">Choose where this person can work</div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={allBranches} onChange={(event) => setAllBranches(event.target.checked)} />
+              All branches
+            </label>
+          </div>
+          {!allBranches && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {branches.map((branch) => (
+                <label key={branch.id} className={cn("flex items-center gap-2 rounded-md border p-2 text-xs", branchIds.includes(branch.id) && "border-brand bg-brand/[0.06]")}>
+                  <input type="checkbox" checked={branchIds.includes(branch.id)} onChange={() => toggleBranch(branch.id)} />
+                  <span className="min-w-0 truncate">{branch.name}</span>
+                  {branchIds.includes(branch.id) && (
+                    <button type="button" className="ml-auto text-[10px] text-ink-mute underline" onClick={() => setPrimaryBranch(branch.id)}>
+                      {primaryBranch === branch.id ? "Primary" : "Make primary"}
+                    </button>
+                  )}
+                </label>
+              ))}
+              {branches.length === 0 && <div className="text-xs text-ink-mute">Create a branch before assigning access.</div>}
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <label className="label">Effective from
+              <GlassDatePicker value={effectiveFrom} onChange={setEffectiveFrom} ariaLabel="Access effective date" className="input mt-1" fullWidth />
+            </label>
+            <label className="label">Reason
+              <input value={reason} onChange={(event) => setReason(event.target.value)} className="input mt-1" placeholder="Transfer, promotion, coverage..." />
+            </label>
+          </div>
+        </section>
+
+        <section className="paper-card p-2.5 md:p-4 space-y-2">
+          <div>
+            <div className="text-[10px] uppercase tracking-widest text-ink-mute">Branch permission overrides</div>
+            <div className="text-xs text-ink-mute">The employee keeps their normal permissions unless you add a branch-specific grant or denial.</div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_140px_auto] gap-1.5 items-end">
+            <label className="label">Permission
+              <GlassSelect value={overridePermission} onChange={(value) => setOverridePermission(value as Permission)} ariaLabel="Override permission" options={ALL_PERMISSION_KEYS.map((key) => ({ value: key, label: ALL_PERMISSIONS.find((item) => item.key === key)?.label || key }))} className="input select-glass mt-1" fullWidth />
+            </label>
+            <label className="label">Effect
+              <GlassSelect value={overrideEffect} onChange={(value) => setOverrideEffect(value as "grant" | "deny")} ariaLabel="Override effect" options={[{ value: "grant", label: "Grant" }, { value: "deny", label: "Deny" }]} className="input select-glass mt-1" fullWidth />
+            </label>
+            <button type="button" onClick={addOverride} className="btn btn-outline min-h-10">Add override</button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {overrides.length === 0 ? <span className="text-xs text-ink-mute">No branch-specific overrides.</span> : overrides.map((entry) => (
+              <button key={`${entry.permission}-${entry.branchId}`} type="button" onClick={() => removeOverride(entry.permission, entry.branchId)} className={cn("chip border", entry.effect === "deny" ? "border-danger/40 text-danger" : "border-success/40 text-success")}>
+                {entry.effect}: {entry.permission}{entry.branchId ? ` · ${branches.find((branch) => branch.id === entry.branchId)?.name || "branch"}` : " · all"}
+                <X className="w-3 h-3" />
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {can("payroll.view") || can("payroll.run") || can("employees.manage") ? (
+          <section className="paper-card p-2.5 md:p-4 space-y-2">
+            <div>
+              <div className="text-[10px] uppercase tracking-widest text-ink-mute">Payment & allowances</div>
+              <div className="text-xs text-ink-mute">Create a branch-specific package without changing historical payroll.</div>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5">
+              <label className="label col-span-2 md:col-span-1">Package branch
+                <GlassSelect value={payrollBranch || "primary"} onChange={(value) => setPayrollBranch(value === "primary" ? "" : value)} ariaLabel="Payroll package branch" options={[{ value: "primary", label: allBranches ? "All branches" : "Primary branch" }, ...branches.filter((branch) => allBranches || branchIds.includes(branch.id)).map((branch) => ({ value: branch.id, label: branch.name }))]} className="input select-glass mt-1" fullWidth />
+              </label>
+              <label className="label">Base salary
+                <AmountInput value={salary.base} onChange={(value) => setSalary({ ...salary, base: value })} className="input mt-1 num" />
+              </label>
+              <label className="label">Currency
+                <GlassSelect value={salary.currency} onChange={(value) => setSalary({ ...salary, currency: value })} ariaLabel="Salary currency" options={CURRENCIES.map((currency) => ({ value: currency.code, label: currency.code }))} className="input select-glass mt-1" fullWidth />
+              </label>
+              <label className="label">Pay cycle
+                <GlassSelect value={salary.payCycle} onChange={(value) => setSalary({ ...salary, payCycle: value as EmployeeSalary["payCycle"] })} ariaLabel="Salary pay cycle" options={["monthly", "weekly", "biweekly"].map((value) => ({ value, label: value }))} className="input select-glass mt-1" fullWidth />
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-ink-mute">{salary.allowances.length} allowance{salary.allowances.length === 1 ? "" : "s"} carried from the current package.</span>
+              <button type="button" onClick={addPayroll} className="btn btn-outline min-h-10">Add package</button>
+            </div>
+            {payroll.map((entry) => (
+              <div key={entry.branchId || "all"} className="flex items-center justify-between gap-2 border-t pt-2 text-xs">
+                <span>{entry.branchId ? branches.find((branch) => branch.id === entry.branchId)?.name || "Branch" : "All branches"} · {entry.salary.currency} {entry.salary.base}</span>
+                <button type="button" onClick={() => setPayroll((current) => current.filter((item) => item.branchId !== entry.branchId))} className="text-danger underline">Remove</button>
+              </div>
+            ))}
+          </section>
+        ) : null}
+
+        <div className="flex justify-end sticky bottom-0 bg-card pt-2">
+          <button type="button" onClick={saveMobility} className="btn btn-primary" disabled={save.isPending}>
+            <Save className="w-4 h-4" /> {save.isPending ? "Saving..." : "Save branch access"}
+          </button>
         </div>
       </fieldset>
     </div>

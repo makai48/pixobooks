@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { supabase } from "@/lib/supabase";
 import { BUSINESS_CHANGED_EVENT, getActiveBusinessId, useActiveBusiness } from "@/hooks/useBusinesses";
 import { withBusiness } from "@/lib/tenant";
+import { isMissingRelationError } from "@/lib/writeSession";
 
 export type Branch = {
   id: string;
@@ -93,7 +94,45 @@ export function useBranches() {
       if (businessId) q = q.eq("business_id", businessId);
       const { data, error } = await q;
       if (error) throw error;
-      return (data || []).map(mapBranch);
+      const user = (await supabase.auth.getUser()).data.user;
+      if (!businessId || !user?.id) return (data || []).map(mapBranch);
+
+      const { data: membership, error: membershipError } = await supabase
+        .from("business_members")
+        .select("role,branch_id")
+        .eq("business_id", businessId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (membershipError) throw membershipError;
+
+      const role = String(membership?.role || "").toLowerCase();
+      if (["owner", "admin", "manager"].includes(role) || !membership?.branch_id) {
+        return (data || []).map(mapBranch);
+      }
+
+      const { data: assigned, error: assignedError } = await supabase
+        .from("business_member_branch_access")
+        .select("branch_id,all_branches,valid_from,valid_until")
+        .eq("business_id", businessId)
+        .eq("user_id", user.id)
+        .lte("valid_from", new Date().toISOString().slice(0, 10))
+        .or(`valid_until.is.null,valid_until.gte.${new Date().toISOString().slice(0, 10)}`);
+      if (assignedError) {
+        // The mobility migration is additive. Until it is applied, preserve
+        // the legacy single-branch behavior rather than blanking the picker.
+        if (isMissingRelationError(assignedError, "business_member_branch_access")) {
+          return (data || []).filter((row) => row.id === membership.branch_id).map(mapBranch);
+        }
+        throw assignedError;
+      }
+      if ((assigned || []).some((row) => row.all_branches)) {
+        return (data || []).map(mapBranch);
+      }
+      const allowed = new Set(
+        (assigned || []).map((row) => row.branch_id).filter((id): id is string => Boolean(id)),
+      );
+      if (allowed.size === 0) allowed.add(membership.branch_id);
+      return (data || []).filter((row) => allowed.has(String(row.id))).map(mapBranch);
     },
     staleTime: 60_000,
   });

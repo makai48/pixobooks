@@ -178,7 +178,8 @@ export type Customer = {
 };
 
 export type Permission =
-  // Sales
+  // Sales. `pos.refund` is reserved: no refund workflow exists yet, so it is
+  // deliberately absent from ALL_PERMISSIONS (never grantable as a no-op).
   | "pos.sell"
   | "pos.view"
   | "pos.discount"
@@ -213,6 +214,7 @@ export type Permission =
   // Suppliers
   | "suppliers.view"
   | "suppliers.manage"
+  | "suppliers.contacts.view"
   | "suppliers.delete"
   // Customers
   | "customers.view"
@@ -297,14 +299,14 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   // permission for the screen it opens.
   { key: "business.manage", label: "Create & switch businesses", group: "Workspace" },
   { key: "branches.manage", label: "Create, switch & delete branches", group: "Workspace" },
-  { key: "realtime.view", label: "Live updates (realtime sync)", group: "Workspace" },
+  // `realtime.view` is reserved (realtime is infrastructure, not a user
+  // capability) and is deliberately not listed here.
   { key: "notifications.manage", label: "Manage notification rules & quiet hours", group: "Workspace" },
   // Sales
   { key: "pos.sell", label: "Ring up sales", group: "Sales" },
   { key: "pos.view", label: "View the POS", group: "Sales" },
   { key: "pos.discount", label: "Apply discounts", group: "Sales" },
   { key: "pos.hold", label: "Hold & resume tickets", group: "Sales" },
-  { key: "pos.refund", label: "Process refunds", group: "Sales" },
   { key: "pos.void", label: "Void sales from the POS", group: "Sales" },
   { key: "pos.credit", label: "Accept credit / partial payments", group: "Sales" },
   // Inventory
@@ -333,6 +335,7 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   // Suppliers
   { key: "suppliers.view", label: "View suppliers", group: "Suppliers" },
   { key: "suppliers.manage", label: "Add & edit suppliers", group: "Suppliers" },
+  { key: "suppliers.contacts.view", label: "View supplier contacts & locations", group: "Suppliers" },
   { key: "suppliers.delete", label: "Delete suppliers", group: "Suppliers" },
   // Customers
   { key: "customers.view", label: "View customer register", group: "Customers" },
@@ -412,7 +415,6 @@ export const ALL_PERMISSIONS: { key: Permission; label: string; group: string }[
   { key: "clients.manage", label: "Maintain the client register", group: "Client Billing" },
   { key: "clients.invoice", label: "Generate monthly invoices", group: "Client Billing" },
   { key: "clients.payment", label: "Record client payments", group: "Client Billing" },
-  { key: "clients.rate", label: "Edit client rates", group: "Client Billing" },
 ];
 
 export const ALL_PERMISSION_KEYS: Permission[] = ALL_PERMISSIONS.map((p) => p.key);
@@ -856,6 +858,7 @@ export type PurchaseOrder = {
   id: string;
   number: string;
   vendor: string;
+  supplierAgentName?: string | null;
   lines: POLine[];
   subtotal: number;
   tax: number;

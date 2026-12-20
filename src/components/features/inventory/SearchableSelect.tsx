@@ -20,6 +20,10 @@ type Props = {
   allowFreeText?: boolean;
   /** When provided, Enter with a query that matches nothing creates it. */
   onCreate?: (text: string) => void;
+  /** Size the menu to its longest option (capped by the viewport) instead
+   *  of the trigger width - for narrow triggers with long labels, e.g.
+   *  BOM units like "impressions (4x6)" vs "impressions (A4)". */
+  wideMenu?: boolean;
 };
 
 /**
@@ -43,6 +47,7 @@ export default function SearchableSelect({
   ariaLabel,
   allowFreeText,
   onCreate,
+  wideMenu,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -119,7 +124,7 @@ export default function SearchableSelect({
   const total = matches.length + (showEmpty ? 1 : 0) + (canCreate ? 1 : 0);
 
   return (
-    <div ref={rootRef} className={cn("searchable-select", open && "open")}>
+    <div ref={rootRef} className={cn("searchable-select", open && "open", wideMenu && "menu-wide")}>
       <div className="searchable-input-wrapper">
         <input
           ref={inputRef}
@@ -134,6 +139,7 @@ export default function SearchableSelect({
           aria-controls={`${id}-menu`}
           aria-autocomplete="list"
           className={cn("searchable-input", invalid && "field-error")}
+          title={text || undefined}
           placeholder={emptyLabel && !text ? emptyLabel : placeholder}
           value={text}
           onChange={(e) => {
@@ -238,6 +244,7 @@ export default function SearchableSelect({
               <div
                 key={o.value}
                 role="option"
+                title={o.label}
                 aria-selected={value === o.value}
                 className={cn(
                   "searchable-option",

@@ -267,6 +267,7 @@ export function mapPO(r: DbRow): PurchaseOrder {
     id: r.id,
     number: r.number,
     vendor: r.vendor,
+    supplierAgentName: r.supplier_agent_name || null,
     lines: r.lines || [],
     subtotal: n(r.subtotal),
     tax: n(r.tax),

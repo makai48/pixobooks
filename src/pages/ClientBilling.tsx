@@ -102,8 +102,13 @@ export default function ClientBilling() {
   const { profile, can } = useAuth();
   const { data: settings } = useShopSettings();
   const currency = settings?.currency || "USD";
-  const canManage = can("finance.manage") || profile?.role?.toLowerCase() === "admin";
+  // Fine-grained client grants work on their own; the finance umbrellas stay
+  // accepted for stored permission arrays. No hardcoded role checks - admins
+  // already bypass inside can().
+  const canManage = can("clients.manage") || can("finance.manage");
   const canView = can("clients.view") || can("finance.view") || canManage;
+  const canInvoice = can("clients.invoice") || canManage;
+  const canPayment = can("clients.payment") || canManage;
 
   const actor = profile
     ? { id: profile.id, name: profile.name, role: profile.role }
@@ -320,7 +325,7 @@ export default function ClientBilling() {
                   className="input select-glass h-8 text-xs"
                 />
               )}
-              {canManage && tab === "invoices" && (
+              {canInvoice && tab === "invoices" && (
                 <button
                   onClick={() => setGenerateNowOpen(true)}
                   className="btn btn-primary h-8 text-xs"
@@ -400,6 +405,7 @@ export default function ClientBilling() {
               invoices={filteredInvoices}
               currency={currency}
               canManage={canManage}
+              canPay={canPayment}
               onView={setInvoiceModal}
               onPay={setPaymentModal}
               onOutstanding={setOutstandingModal}
@@ -1429,6 +1435,7 @@ function InvoicesTab({
   invoices,
   currency,
   canManage,
+  canPay,
   onView,
   onPay,
   onOutstanding,
@@ -1436,6 +1443,7 @@ function InvoicesTab({
   invoices: ClientInvoice[];
   currency: string;
   canManage: boolean;
+  canPay: boolean;
   onView: (inv: ClientInvoice) => void;
   onPay: (inv: ClientInvoice) => void;
   onOutstanding: (inv: ClientInvoice) => void;
@@ -1499,7 +1507,7 @@ function InvoicesTab({
                   >
                     <ExternalLink className="w-3 h-3" />
                   </button>
-                  {canManage && inv.amountDue > 0 && inv.status !== "cancelled" && (
+                  {canPay && inv.amountDue > 0 && inv.status !== "cancelled" && (
                     <button
                       onClick={() => onPay(inv)}
                       className="btn btn-primary h-6 px-1.5 text-[9px]"

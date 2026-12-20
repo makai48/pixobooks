@@ -828,10 +828,176 @@
   .sidebar-collapsed .sb-signout { display: none !important; }
   .sidebar-collapsed nav { padding: 8px 4px !important; }
 
+  /* ---------- Purchase order print document ---------- */
+  .po-print-sheet {
+    --po-brand: var(--brand);
+    box-sizing: border-box;
+    width: 210mm;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 6mm 16mm;
+    color: #17201d;
+    background: #fff;
+    font-family: var(--font-sans, Inter, Arial, sans-serif);
+    font-size: 10pt;
+    line-height: 1.4;
+  }
+  .po-print-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 0;
+    border-bottom: 3px solid var(--po-brand);
+  }
+  .po-print-brand, .po-print-parties, .po-print-summary, .po-print-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .po-print-brand {
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    min-width: 0;
+    margin-left: auto;
+    order: 2;
+    text-align: left;
+  }
+  .po-print-title {
+    order: 1;
+    text-align: left;
+  }
+  .po-print-logo, .po-print-mark {
+    width: 84px;
+    height: 84px;
+    flex: 0 0 84px;
+    object-fit: contain;
+    border-radius: 12px;
+  }
+  .po-print-mark {
+    display: grid;
+    place-items: center;
+    color: #fff;
+    background: var(--po-brand);
+    font-size: 24pt;
+    font-weight: 800;
+  }
+  .po-print-eyebrow {
+    color: #61706a;
+    font-size: 7.5pt;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+  .po-print-header h1, .po-print-header h2 {
+    margin: 2px 0;
+    color: #17201d;
+    font-family: var(--font-display, Georgia, serif);
+    line-height: 1.05;
+  }
+  .po-print-header h1 { font-size: 17pt; }
+  .po-print-header h2 { font-size: 24pt; }
+  .po-print-title { min-width: 180px; }
+  .po-print-number { color: var(--po-brand); font-size: 12pt; font-weight: 800; }
+  .po-print-number-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 12px;
+  }
+  .po-print-staff { color: #394740; font-size: 9pt; font-weight: 700; }
+  .po-print-status {
+    display: inline-block;
+    margin-top: 5px;
+    padding: 3px 8px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    color: var(--po-brand);
+    font-size: 7.5pt;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .po-print-status--cancelled { color: #a63d3d; }
+  .po-print-parties {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(180px, .65fr);
+    align-items: stretch;
+    margin: 0 0 16px;
+    /* One continuous rectangular outline; the accent lives inside it. */
+    padding: 12px 14px 12px 20px;
+    border: 1px solid #d6dfda;
+  }
+  .po-print-parties::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    background: var(--po-brand);
+  }
+  .po-print-parties > div { flex: 1; min-width: 0; }
+  .po-print-parties strong { display: block; margin: 3px 0 4px; font-size: 11pt; }
+  .po-print-muted { color: #61706a; font-size: 8.5pt; }
+  .po-print-table { width: 100%; border-collapse: collapse; }
+  .po-print-table th {
+    padding: 8px 7px;
+    color: #fff;
+    background: var(--po-brand);
+    font-size: 8pt;
+    letter-spacing: .08em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+  .po-print-table td {
+    padding: 9px 7px;
+    border-bottom: 1px solid #dfe6e2;
+    vertical-align: top;
+  }
+  .po-print-right { text-align: right !important; }
+  .po-print-summary { display: block; margin-top: 18px; }
+  /* The words sit two line-heights under the totals block. */
+  .po-print-words { margin-top: 2.8em; color: #394740; }
+  .po-print-words strong { display: block; margin-top: 5px; font-size: 10pt; font-style: italic; }
+  .po-print-notes {
+    margin-top: 18px;
+    padding-top: 10px;
+    border-top: 1px solid #d6dfda;
+    white-space: pre-wrap;
+  }
+  .po-print-notes > div:last-child { font-style: italic; }
+  .po-print-summary dl { width: 260px; margin: 0 0 0 auto; }
+  .po-print-summary dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 5px 0;
+  }
+  .po-print-summary dt { color: #61706a; }
+  .po-print-summary dd { margin: 0; font-weight: 700; }
+  .po-print-grand-total {
+    margin-top: 5px;
+    padding-top: 9px !important;
+    border-top: 2px solid var(--po-brand);
+    color: #17201d;
+    font-size: 12pt;
+  }
+  .po-print-footer {
+    margin-top: 38px;
+    padding-top: 10px;
+    border-top: 1px solid #d6dfda;
+    color: #61706a;
+    font-size: 8pt;
+    justify-content: center;
+    text-align: center;
+  }
+
   /* ---------- Print isolation using out-of-tree PrintablePortal ---------- */
   .print-portal { display: none; }
   @media print {
-    @page { margin: 8mm; size: auto; }
+    @page { margin: 0; size: A4 portrait; }
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body, #root {
       background: white !important;
@@ -876,10 +1042,26 @@
       border-radius: 0 !important;
       box-shadow: none !important;
     }
+    .po-print-sheet {
+      width: 100% !important;
+      max-width: 100% !important;
+      padding: 6mm 16mm !important;
+    }
     .no-print, .no-print * {
       display: none !important;
       visibility: hidden !important;
     }
+  }
+
+  @media (max-width: 767px) {
+    .po-print-header, .po-print-parties, .po-print-footer {
+      flex-direction: column;
+      gap: 12px;
+    }
+    .po-print-title { text-align: left; }
+    .po-print-number-row { justify-content: flex-start; }
+    .po-print-words { max-width: none; }
+    .po-print-summary dl { width: 100%; }
   }
 }
 

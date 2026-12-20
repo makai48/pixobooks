@@ -59,6 +59,7 @@ describe("buildCashLedger", () => {
     expect(ledger.day("2026-10-29")).toEqual({
       cashSales: 125,
       cashExpenses: 10,
+      purchases: 0,
       drawings: 5,
       banked: 30,
       net: 80,
@@ -66,6 +67,7 @@ describe("buildCashLedger", () => {
     expect(ledger.day("2026-10-30")).toEqual({
       cashSales: 40,
       cashExpenses: 0,
+      purchases: 0,
       drawings: 0,
       banked: 20,
       net: 20,
@@ -87,11 +89,13 @@ describe("buildCashLedger", () => {
         { amount: 500, payment_channel: "cash", entry_type: "purchase", created_at: "2026-10-29T15:00:00Z" },
       ],
     });
-    expect(ledger.day("2026-10-29").cashExpenses).toBe(300);
+    expect(ledger.day("2026-10-29").cashExpenses).toBe(0);
+    expect(ledger.day("2026-10-29").purchases).toBe(300);
     expect(ledger.day("2026-10-29").net).toBe(700);
     // The cash really left, so the next day's b/f drops by the payment.
     expect(ledger.openingBalance("2026-10-30")).toBe(700);
     expect(ledger.day("2026-10-30").cashExpenses).toBe(0);
+    expect(ledger.day("2026-10-30").purchases).toBe(0);
   });
 
   it("counts cash client-invoice receipts as till cash in", () => {

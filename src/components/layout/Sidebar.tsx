@@ -72,7 +72,9 @@ export default function Sidebar({ onNavigate, collapsed, onToggleCollapse }: Pro
     {
       title: "Point of Sale",
       items: [
-        { to: "/", label: "POS", icon: ScanBarcode, perm: "pos.sell", end: true, badge: posBadge },
+        // Opening the POS is a view action; ringing up needs pos.sell (the
+        // checkout button is gated and the server re-checks it).
+        { to: "/", label: "POS", icon: ScanBarcode, perm: "pos.view", altPerm: "pos.sell", end: true, badge: posBadge },
       ],
     },
     {

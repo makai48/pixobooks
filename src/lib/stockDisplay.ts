@@ -48,7 +48,12 @@ export function stockInSaleUnit(opts: {
 
   const conv = convertQuantity(1, sale, base, opts.conversions, [], opts.uoms ?? []);
   const factor = conv && conv.value > 0 ? conv.value : 0;
-  if (!(factor > 1)) return asBase;
+  // Factor 1 (sheets <-> pc style count units) must still display in the
+  // sale unit - the old `> 1` guard fell back to the base label and the
+  // list read "111 pc" for an item counted in sheets. Smaller sale
+  // units (factor < 1, e.g. pages against sheet stock) keep the base
+  // fallback so counts stay in the unit the ledger moves.
+  if (!(factor >= 1)) return asBase;
 
   const whole = Math.floor(stock / factor + 1e-9);
   const remainder = Math.round((stock - whole * factor) * 1000) / 1000;

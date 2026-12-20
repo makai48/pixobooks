@@ -26,7 +26,7 @@ const TAB_ICONS = {
 export default function Notifications() {
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
-  const { can, isAdmin, isAppAdmin } = useAuth();
+  const { can } = useAuth();
 
   const tab = (params.get("tab") as Tab) || "inbox";
   const [filter, setFilter] = useState<"all" | "unread">("all");
@@ -39,7 +39,10 @@ export default function Notifications() {
   const unread = useUnreadCount(notifications);
   const items = notifications ?? [];
 
-  const canEditGate = isAppAdmin || isAdmin || can("settings.manage");
+  // Delivery rules & quiet hours are a workspace policy: their own grant,
+  // with the settings umbrella still accepted (admins bypass in can()).
+  const canEditGate =
+    can("notifications.manage") || can("settings.manage");
 
   const visible = useMemo(() => {
     if (filter === "unread") return items.filter((n) => !n.readAt);

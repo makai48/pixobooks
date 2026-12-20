@@ -453,6 +453,21 @@
   animation: iosMenuDrop 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Wide-menu variant: the menu sizes to its longest option instead of the
+   (possibly narrow) trigger, capped by the viewport so it can never push
+   the page sideways. Used by the BOM unit select. */
+.im .searchable-select.menu-wide .searchable-menu {
+  left: 0;
+  right: auto;
+  width: max-content;
+  min-width: min(288px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+.im .searchable-select.menu-wide .searchable-option {
+  white-space: nowrap;
+}
+
 .im .searchable-option {
   padding: 8px 12px;
   font-size: 13.5px;
@@ -794,7 +809,10 @@
 
 .im .bom-table-head {
   display: grid;
-  grid-template-columns: 2fr 100px 90px 2fr 38px;
+  /* Unit gets a readable track: long UOM names ("impressions (4x6)") must
+     be distinguishable at a glance, which 90px never allowed. Quantity
+     only needs 84px (right-aligned numerals, inputs scroll natively). */
+  grid-template-columns: 2fr 84px 168px 2fr 38px;
   gap: 10px;
   font-size: 11px;
   font-weight: 600;
@@ -808,12 +826,21 @@
 /* BOM rows with entry and delete animations */
 .im .bom-item-row {
   display: grid;
-  grid-template-columns: 2fr 100px 90px 2fr 38px;
+  grid-template-columns: 2fr 84px 168px 2fr 38px;
   gap: 10px;
   align-items: center;
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
               opacity 0.22s ease,
               max-height 0.25s ease;
+}
+
+/* Narrower modal widths give the flexible columns their room back; the
+   wide unit menu still differentiates long labels at these widths. */
+@media (max-width: 900px) {
+  .im .bom-table-head,
+  .im .bom-item-row {
+    grid-template-columns: 2fr 76px 140px 2fr 38px;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

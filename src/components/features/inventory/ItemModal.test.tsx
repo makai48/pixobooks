@@ -22,7 +22,11 @@ vi.mock("@/hooks/useUnitConversions", () => ({
 }));
 vi.mock("@/hooks/useUoms", () => ({ useUoms: () => ({ data: mocks.uoms }) }));
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ profile: { id: "u1", name: "Tester" } }),
+  useAuth: () => ({
+    profile: { id: "u1", name: "Tester" },
+    canViewCosts: true,
+    can: () => true,
+  }),
 }));
 vi.mock("@/hooks/useSuppliers", () => ({
   useSuppliers: () => ({

@@ -23,6 +23,7 @@ import {
 import { toast } from "sonner";
 import { useSales, useSalePaymentsForPeriod } from "@/hooks/useSales";
 import { useExpenses } from "@/hooks/useExpenses";
+import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -68,13 +69,13 @@ import {
   paymentChannelLabel,
   sortMobileMoneyChannels,
 } from "@/lib/paymentChannels";
-import { cn, formatCurrency, formatDate, formatDateTime, formatMoney, todayISO, localISODate, toErrorMessage } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatDateTime, formatMoney, formatQuantity, todayISO, localISODate, toErrorMessage } from "@/lib/utils";
 import GlassSelect from "@/components/ui/GlassSelect";
 import AmountInput from "@/components/ui/AmountInput";
 import GlassDatePicker from "@/components/ui/GlassDatePicker";
 import StatCard from "@/components/ui/StatCard";
 import MoneyText from "@/components/ui/MoneyText";
-import type { PaymentChannel, StandingOrder, StandingOrderKind, StandingOrderFrequency, BankDeposit } from "@/types";
+import type { PaymentChannel, StandingOrder, StandingOrderKind, StandingOrderFrequency, BankDeposit, SupplierLedgerEntry } from "@/types";
 import { MONTH_NAMES } from "@/types";
 import { EMPTY_DAY_FLOW, effectiveBankedToday } from "@/lib/cashLedger";
 import VatWorkbook from "@/components/features/finance/VatWorkbook";
@@ -178,6 +179,7 @@ export default function FinancialStatements() {
       ? today
       : localISODate(new Date(year, month + 1, 0));
   const { data: expenses = [] } = useExpenses({ from, to });
+  const { data: purchaseOrders = [] } = usePurchaseOrders();
   const { data: deposits = [] } = useBankDeposits(from, to);
   const { data: reconciliations = [] } = useBankingReconciliations();
   const { data: orders = [] } = useStandingOrders();
@@ -202,6 +204,10 @@ export default function FinancialStatements() {
         paymentChannels.map((c) => [c.id, paymentChannelLabel(c)] as const),
       ),
     [paymentChannels],
+  );
+  const purchaseById = useMemo(
+    () => new Map(purchaseOrders.map((po) => [po.id, po] as const)),
+    [purchaseOrders],
   );
   const { data: periodSalePayments = [] } = useSalePaymentsForPeriod(
     from,
@@ -231,7 +237,35 @@ export default function FinancialStatements() {
 
   const expInMonth = useMemo(() => expenses.filter((e) => e.expenseDate >= from && e.expenseDate <= to), [expenses, from, to]);
 
-  type Row = { date: string; ref: string; description: string; debit: number; credit: number; };
+  type Row = {
+    date: string;
+    ref: string;
+    description: string;
+    subdescription?: string;
+    debit: number;
+    credit: number;
+  };
+
+  const purchaseDescription = (entry: SupplierLedgerEntry) => {
+    const po = entry.purchaseOrderId ? purchaseById.get(entry.purchaseOrderId) : undefined;
+    const lines = po?.lines || [];
+    const parts = lines.map((line) => {
+      const quantity = Number(
+        line.receivedEnteredQty ?? line.receivedQty ?? line.qty ?? 0,
+      );
+      const unit = line.receivedUnit || line.unit || "unit";
+      const itemName = line.name || "item";
+      const unitLabel = unit.replace(/^\w/, (c) => c.toUpperCase());
+      return `Purchased ${formatQuantity(quantity)} ${unitLabel}${quantity === 1 ? "" : unitLabel.endsWith("s") ? "" : "s"} of ${itemName}`;
+    });
+    return {
+      description:
+        parts.length > 0
+          ? parts.join("; ")
+          : `Purchased goods for ${po?.number || entry.reference || "purchase"}`,
+      subdescription: `from: ${entry.supplierName}`,
+    };
+  };
 
   const cashRows: Row[] = useMemo(() => {
     const rows: Row[] = [];
@@ -258,7 +292,8 @@ export default function FinancialStatements() {
       if (entry.entryType !== "payment" || entry.paymentChannel !== "cash") continue;
       const day = localISODate(entry.createdAt);
       if (day < from || day > to) continue;
-      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), description: `Supplier payment · ${entry.supplierName}`, debit: 0, credit: Math.abs(entry.amount) });
+      const purchase = purchaseDescription(entry);
+      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), ...purchase, debit: 0, credit: Math.abs(entry.amount) });
     }
     // Client-invoice cash receipts arrive in the till without a sale row.
     for (const cp of clientInvoicePayments) {
@@ -302,7 +337,8 @@ export default function FinancialStatements() {
       if (entry.entryType !== "payment" || entry.paymentChannel !== "bank") continue;
       const day = localISODate(entry.createdAt);
       if (day < from || day > to) continue;
-      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), description: `Supplier payment · ${entry.supplierName}`, debit: 0, credit: Math.abs(entry.amount) });
+      const purchase = purchaseDescription(entry);
+      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), ...purchase, debit: 0, credit: Math.abs(entry.amount) });
     }
     // Client-invoice card/transfer receipts land in the bank account.
     for (const cp of clientInvoicePayments) {
@@ -381,7 +417,8 @@ export default function FinancialStatements() {
       if (!entry.paymentChannel || !MOMO_CODES.includes(entry.paymentChannel)) continue;
       const day = localISODate(entry.createdAt);
       if (day < from || day > to) continue;
-      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), description: `Supplier payment · ${mobileMoneyLabel({ code: entry.paymentChannel })}`, debit: 0, credit: Math.abs(entry.amount) });
+      const purchase = purchaseDescription(entry);
+      rows.push({ date: day, ref: entry.reference || entry.id.slice(0, 6).toUpperCase(), ...purchase, debit: 0, credit: Math.abs(entry.amount) });
     }
     for (const t of channelTransfers) {
       const day = localISODate(t.createdAt);
@@ -631,7 +668,7 @@ export default function FinancialStatements() {
 }
 
 function LedgerTable({ rows, debitLabel, creditLabel, totals, balance, currency, balanceLabel }: {
-  rows: { date: string; ref: string; description: string; debit: number; credit: number }[];
+  rows: { date: string; ref: string; description: string; subdescription?: string; debit: number; credit: number }[];
   debitLabel: string; creditLabel: string; totals: { debit: number; credit: number };
   balance: number; currency: string; balanceLabel: string;
 }) {
@@ -668,7 +705,14 @@ function LedgerTable({ rows, debitLabel, creditLabel, totals, balance, currency,
                       <span className="hidden md:inline">{formatDate(r.date)}</span>
                     </td>
                     <td className="px-1 md:px-2 h-[24px] md:h-[30px] font-mono text-[10px] md:text-xs hidden md:table-cell">{r.ref}</td>
-                    <td className="px-1 md:px-2 h-[24px] md:h-[30px] text-[9px] md:text-xs truncate max-w-[110px] md:max-w-none">{r.description}</td>
+                    <td className="px-1 md:px-2 min-w-0 max-w-[150px] md:max-w-none text-[9px] md:text-xs">
+                      <div className="truncate">{r.description}</div>
+                      {r.subdescription && (
+                        <div className="truncate text-[8px] leading-tight text-ink-mute md:text-[10px]">
+                          {r.subdescription}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-1 md:px-2 h-[24px] md:h-[30px] text-right num text-[9px] md:text-xs text-success whitespace-nowrap">{r.debit > 0 ? formatMoney(r.debit, currency) : "—"}</td>
                     <td className="px-1 md:px-2 h-[24px] md:h-[30px] text-right num text-[9px] md:text-xs text-danger whitespace-nowrap">{r.credit > 0 ? formatMoney(r.credit, currency) : "—"}</td>
                     <td className="px-1 pr-2 md:px-2 md:pr-3 h-[24px] md:h-[30px] text-right num text-[9px] md:text-xs font-semibold whitespace-nowrap">{formatMoney(running, currency)}</td>
@@ -1331,6 +1375,7 @@ function DailyBalancingModal({ onClose, currency, actor }: {
   const dayFlow = liveLedger?.day ?? EMPTY_DAY_FLOW;
   const cashSales = dayFlow.cashSales;
   const cashExpenses = dayFlow.cashExpenses;
+  const purchases = dayFlow.purchases;
   const drawings = dayFlow.drawings;
 
   // Session-aware "already banked": the live ledger refetch lags a
@@ -1359,7 +1404,7 @@ function DailyBalancingModal({ onClose, currency, actor }: {
     sessionBanked
   );
 
-  const netCashFlow = openingBalance + cashSales - cashExpenses - drawings;
+  const netCashFlow = openingBalance + cashSales - cashExpenses - purchases - drawings;
   const currentTillCash = netCashFlow - alreadyBankedToday;
 
   // Only editable inputs — the new deposit being captured now.
@@ -1452,7 +1497,12 @@ function DailyBalancingModal({ onClose, currency, actor }: {
         balanceDate: today,
         openingBalance,
         cashSales,
-        cashExpenses,
+        // The stored snapshot keeps ONE total outflow figure (operating
+        // expenses + purchases), exactly as before this split: the sheet
+        // names them separately on screen, but the audit row stays
+        // comparable with earlier snapshots and identical re-saves still
+        // pass the banked-period lock.
+        cashExpenses: cashExpenses + purchases,
         drawings,
         netCashFlow,
         depositAmount: totalBanked,
@@ -1592,6 +1642,12 @@ function DailyBalancingModal({ onClose, currency, actor }: {
               <ReadOnlyFlowRow
                 label="− Cash Expenses (today)"
                 value={cashExpenses}
+                currency={currency}
+                negative
+              />
+              <ReadOnlyFlowRow
+                label="− Purchases (supplier payments)"
+                value={purchases}
                 currency={currency}
                 negative
               />

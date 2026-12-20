@@ -362,7 +362,8 @@ export default function PurchaseOrders() {
                     Edit
                   </button>
                 )}
-                {can("po.manage") && ["draft", "ordered"].includes(po.status) && (
+                {/* Receiving is its own grant; po.manage stays accepted. */}
+                {(can("po.receive") || can("po.manage")) && ["draft", "ordered"].includes(po.status) && (
                   <button
                     onClick={() => setReceiving(po)}
                     className="btn btn-primary btn-sm flex-1"
@@ -433,7 +434,7 @@ export default function PurchaseOrders() {
                     <Edit3 className="w-3 h-3" />
                   </button>
                 )}
-                {can("po.manage") && ["draft", "ordered"].includes(po.status) && (
+                {(can("po.receive") || can("po.manage")) && ["draft", "ordered"].includes(po.status) && (
                   <button
                     onClick={() => setReceiving(po)}
                     className="w-6 h-full inline-flex items-center justify-center text-magenta-reg hover:bg-magenta-reg/10 transition shrink-0"

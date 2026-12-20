@@ -172,7 +172,8 @@ export default function Expenses() {
   };
 
   const rowActions = (expense: Expense) =>
-    can("expenses.manage") ? (
+    // Deleting is its own grant; recording/editing is expenses.manage.
+    can("expenses.delete") ? (
       <span className="flex items-center gap-0.5 md:gap-1">
         <button
           onClick={(event) => {

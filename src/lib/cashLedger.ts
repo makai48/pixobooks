@@ -103,8 +103,10 @@ export type CashLedgerInput = {
 export type CashDayFlow = {
   /** Cash received into the till (sale payments + legacy cash sales). */
   cashSales: number;
-  /** Cash expenses excluding drawings, including cash paid to suppliers. */
+  /** Cash expenses excluding drawings and supplier purchases. */
   cashExpenses: number;
+  /** Cash paid to suppliers for received purchases. */
+  purchases: number;
   /** Admin drawings paid from the till. */
   drawings: number;
   /** Till → bank transfers recorded on this day. */
@@ -116,6 +118,7 @@ export type CashDayFlow = {
 export const EMPTY_DAY_FLOW: CashDayFlow = {
   cashSales: 0,
   cashExpenses: 0,
+  purchases: 0,
   drawings: 0,
   banked: 0,
   net: 0,
@@ -244,17 +247,15 @@ export function buildCashLedger(input: CashLedgerInput): CashLedger {
     else day(date).cashExpenses += amount;
   }
 
-  // Supplier settlements paid in cash: the money left the till on the
-  // payment date even though no expense row exists for it. They ride in
-  // cashExpenses so the sheet's persisted figures stay consistent; the
-  // channel derivation already subtracts the same outflow from the cash
-  // channel balance, so till and channel now move together.
+  // Supplier settlements paid in cash are purchases, not operating
+  // expenses. Keep them separate so the balancing sheet can name the
+  // movement without changing the net cash result.
   for (const p of input.supplierPayments ?? []) {
     if (String(p.entry_type || "payment") !== "payment") continue;
     if (!isCash(p.payment_channel)) continue;
     const date = localISODate(p.created_at || "");
     if (!date) continue;
-    day(date).cashExpenses += Math.abs(num(p.amount));
+    day(date).purchases += Math.abs(num(p.amount));
   }
 
   // Channel transfers touching cash: money leaving the cash channel
@@ -274,7 +275,7 @@ export function buildCashLedger(input: CashLedgerInput): CashLedger {
   }
 
   for (const flow of days.values()) {
-    flow.net = flow.cashSales - flow.cashExpenses - flow.drawings - flow.banked;
+    flow.net = flow.cashSales - flow.cashExpenses - flow.purchases - flow.drawings - flow.banked;
   }
 
   const sortedDates = [...days.keys()].sort();

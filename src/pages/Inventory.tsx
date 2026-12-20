@@ -48,7 +48,7 @@ const TYPE_SHORT: Record<ItemType, string> = {
 };
 
 export default function Inventory() {
-  const { can } = useAuth();
+  const { can, canViewCosts } = useAuth();
   const canEdit = can("inventory.edit");
   const { data: items = [], isLoading, isError, error, refetch } = useItems();
   const { data: settings } = useShopSettings();
@@ -242,6 +242,7 @@ export default function Inventory() {
         />
       </div>
 
+      {canViewCosts && (
       <div className="paper-card surface-ink px-2.5 md:px-4 py-1.5 md:py-2.5 hidden md:flex items-center justify-between gap-2 min-w-0">
         <div className="text-[7px] md:text-[11px] uppercase tracking-wide md:tracking-widest leading-none min-w-0 truncate">
           Inventory value on hand
@@ -253,6 +254,7 @@ export default function Inventory() {
           {money(stats.invValue)}
         </div>
       </div>
+      )}
 
       <div className="hidden md:flex items-center gap-1 overflow-x-auto scrollbar-none">
         <span className="label text-[8px] md:text-[9px] text-ink-mute mr-0.5 shrink-0">Type</span>
@@ -405,9 +407,13 @@ export default function Inventory() {
                     <th className="p-3 w-[13%]">SKU / Barcode</th>
                     <th className="p-3 w-[11%]">Category</th>
                     <th className="p-3 text-right w-[10%]">Stock</th>
-                    <th className="p-3 text-right w-[8%]">Cost</th>
+                    {canViewCosts && (
+                      <th className="p-3 text-right w-[8%]">Cost</th>
+                    )}
                     <th className="p-3 text-right w-[8%]">Price</th>
-                    <th className="p-3 text-right w-[5%]">Margin</th>
+                    {canViewCosts && (
+                      <th className="p-3 text-right w-[5%]">Margin</th>
+                    )}
                     <th className="p-3 text-right pr-5 w-[4%]">Actions</th>
                   </tr>
                 </thead>
@@ -513,22 +519,26 @@ export default function Inventory() {
                             </div>
                           )}
                         </td>
-                        <td
-                          className="p-3 text-right num"
-                          title={
-                            cost !== rawCost
-                              ? `Stored: ${formatCurrency(rawCost, settings?.currency)} per ${it.costUom || it.baseUnit}`
-                              : undefined
-                          }
-                        >
-                          {formatCurrency(cost, settings?.currency)}
-                        </td>
+                        {canViewCosts && (
+                          <td
+                            className="p-3 text-right num"
+                            title={
+                              cost !== rawCost
+                                ? `Stored: ${formatCurrency(rawCost, settings?.currency)} per ${it.costUom || it.baseUnit}`
+                                : undefined
+                            }
+                          >
+                            {formatCurrency(cost, settings?.currency)}
+                          </td>
+                        )}
                         <td className="p-3 text-right num font-semibold">
                           {meta.sellable ? formatCurrency(it.price, settings?.currency) : "—"}
                         </td>
-                        <td className="p-3 text-right num">
-                          {it.price > 0 ? `${margin.toFixed(2)}%` : "-"}
-                        </td>
+                        {canViewCosts && (
+                          <td className="p-3 text-right num">
+                            {it.price > 0 ? `${margin.toFixed(2)}%` : "-"}
+                          </td>
+                        )}
                         <td className="p-3 pr-5 text-right">
                           <div className="flex justify-end gap-1">
                             {can("inventory.edit") && (
@@ -540,7 +550,7 @@ export default function Inventory() {
                                 <Edit3 className="w-4 h-4" />
                               </button>
                             )}
-                            {can("inventory.edit") && (
+                            {(can("inventory.clone") || can("inventory.edit")) && (
                               <button
                                 onClick={() => openClone(it)}
                                 className="btn btn-ghost h-8 w-8 p-0"
@@ -628,7 +638,9 @@ export default function Inventory() {
                     : isProductWithBom
                     ? `${formatQuantity(producible.qty)} ${it.baseUnit}`
                     : "—";
-                  const amount = meta.sellable ? it.price : cost;
+                  // Non-sellable rows only carry a cost - withhold it unless
+                  // the user is cleared for cost data.
+                  const amount = meta.sellable ? it.price : canViewCosts ? cost : null;
                   return (
                     <div key={it.id} className="flex items-center h-[34px] text-[11px] leading-tight">
                       <button
@@ -655,12 +667,14 @@ export default function Inventory() {
                               Inactive
                             </span>
                           )}
-                          <span
-                            className="num font-bold shrink-0"
-                            title={meta.sellable ? "Selling price" : "Unit cost"}
-                          >
-                            {money(amount)}
-                          </span>
+                          {amount != null && (
+                            <span
+                              className="num font-bold shrink-0"
+                              title={meta.sellable ? "Selling price" : "Unit cost"}
+                            >
+                              {money(amount)}
+                            </span>
+                          )}
                         </span>
                         <span className="flex items-center gap-1 min-w-0 text-[9px] text-ink-mute leading-none">
                           <span className="num shrink-0">{it.sku}</span>
@@ -677,7 +691,7 @@ export default function Inventory() {
                           </span>
                         </span>
                       </button>
-                      {can("inventory.edit") && (
+                      {(can("inventory.clone") || can("inventory.edit")) && (
                         <button
                           onClick={() => openClone(it)}
                           className="w-6 h-full inline-flex items-center justify-center text-ink-mute hover:bg-ink/5 transition shrink-0"

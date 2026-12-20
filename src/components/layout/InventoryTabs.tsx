@@ -33,7 +33,13 @@ export default function InventoryTabs() {
 
   if (!ROUTES.includes(pathname)) return null;
 
-  const canUnits = can("settings.units") || can("settings.manage");
+  // Each tab uses its own grant; the older umbrella keys stay accepted so
+  // stored permission arrays keep working.
+  const canUnits =
+    can("inventory.units") || can("settings.units") || can("settings.manage");
+  const canShare =
+    can("stocksharing.view") || can("stocksharing.manage") ||
+    can("inventory.edit") || can("settings.manage");
 
   const items: SubNavItem[] = [
     { to: "/inventory", label: "Stock", icon: Boxes },
@@ -43,7 +49,9 @@ export default function InventoryTabs() {
     ...((can("assets.view") || can("inventory.view") || can("settings.manage"))
       ? [{ to: "/assets", label: "Assets", icon: Landmark }]
       : []),
-    { to: "/suppliers", label: "Suppliers", icon: Truck },
+    ...(can("suppliers.view") || can("suppliers.manage")
+      ? [{ to: "/suppliers", label: "Suppliers", icon: Truck }]
+      : []),
   ];
 
   if (canUnits) {
@@ -54,7 +62,7 @@ export default function InventoryTabs() {
       active: unitsOpen,
     });
   }
-  if (can("inventory.edit") || can("settings.manage")) {
+  if (canShare) {
     items.push({
       to: "/stock-sharing",
       label: "Sharing",

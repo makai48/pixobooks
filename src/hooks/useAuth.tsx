@@ -15,6 +15,9 @@ import type { Employee, Permission } from "@/types";
 import { isAdminRole, isShopAdmin } from "@/types";
 import { clearPersistedSnapshots } from "@/lib/queryPersist";
 import { toErrorMessage } from "@/lib/utils";
+import { isMissingRelationError } from "@/lib/writeSession";
+import { getActiveBusinessId } from "@/hooks/useBusinesses";
+import { getActiveBranchId } from "@/hooks/useBranches";
 
 type AuthCtx = {
   user: User | null;
@@ -217,6 +220,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isAppAdmin = isShopAdmin(profile?.email || user?.email, profile?.role);
   const isAdmin = isAdminRole(profile?.role);
   const isManager = roleLower === "manager" || roleLower.includes("manager");
+  const activeBusinessId = getActiveBusinessId();
+  const activeBranchId = getActiveBranchId();
+  const today = new Date().toISOString().slice(0, 10);
+  const { data: branchPermissionOverrides = [] } = useQuery({
+    queryKey: ["member-permission-overrides", activeBusinessId, profile?.id, activeBranchId],
+    enabled: Boolean(activeBusinessId && profile?.id),
+    queryFn: async () => {
+      if (!activeBusinessId || !profile?.id) return [];
+      const { data, error } = await supabase
+        .from("business_member_permission_overrides")
+        .select("permission,effect,branch_id,valid_from,valid_until")
+        .eq("business_id", activeBusinessId)
+        .eq("user_id", profile.id);
+      if (error) {
+        if (isMissingRelationError(error, "business_member_permission_overrides")) return [];
+        throw error;
+      }
+      return (data || []) as {
+        permission: Permission;
+        effect: "grant" | "deny";
+        branch_id: string | null;
+        valid_from: string;
+        valid_until: string | null;
+      }[];
+    },
+  });
+
+  const effectivePermission = (perm: Permission): boolean => {
+    if (!profile) return false;
+    if (isAppAdmin || isAdmin) return true;
+    const applicable = branchPermissionOverrides.filter(
+      (override) => override.permission === perm &&
+        (override.branch_id === null || override.branch_id === activeBranchId) &&
+        override.valid_from <= today &&
+        (override.valid_until === null || override.valid_until >= today),
+    );
+    if (applicable.some((override) => override.effect === "deny")) return false;
+    if (applicable.some((override) => override.effect === "grant")) return true;
+    return profile.permissions.includes(perm);
+  };
 
   const value = useMemo<AuthCtx>(
     () => ({
@@ -229,12 +272,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAppAdmin ||
         isAdmin ||
         isManager ||
-        (profile?.permissions.includes("reports.viewCosts") ?? false),
-      can: (perm) => {
-        if (!profile) return false;
-        if (isAppAdmin || isAdmin) return true;
-        return profile.permissions.includes(perm);
-      },
+        effectivePermission("reports.viewCosts"),
+      can: effectivePermission,
       refreshProfile: async () => {
         if (user) await loadProfile(user.id);
       },
@@ -252,7 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [user, profile, loading, isAdmin, isManager, isAppAdmin, queryClient]
+    [user, profile, loading, isAdmin, isManager, isAppAdmin, queryClient, branchPermissionOverrides, activeBranchId, today]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

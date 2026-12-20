@@ -34,7 +34,7 @@ export default function CreateWorkspaceDialog({
   initialMode?: Mode;
   onClose: () => void;
 }) {
-  const { profile, can } = useAuth();
+  const { can } = useAuth();
   const { data: branches = [] } = useBranches();
   const { data: settings } = useShopSettings();
   const createBusiness = useCreateBusiness();
@@ -42,11 +42,13 @@ export default function CreateWorkspaceDialog({
   const activeBusiness = useActiveBusiness();
   const panelRef = useDialogA11y<HTMLDivElement>(onClose);
 
+  // Permission-driven, not role-driven (admins bypass inside can()). The
+  // settings umbrella stays accepted for stored permission arrays.
   const canManageBranches =
     activeBusiness !== "none" &&
-    (profile?.role?.toLowerCase() === "admin" ||
-      (profile?.role || "").toLowerCase().includes("manager") ||
-      can("settings.manage"));
+    (can("branches.manage") || can("settings.manage"));
+  const canCreateBusiness =
+    can("business.manage") || can("settings.manage") || canManageBranches;
 
   const [mode, setMode] = useState<Mode>(canManageBranches ? initialMode : "business");
 
@@ -60,6 +62,8 @@ export default function CreateWorkspaceDialog({
 
   const submitBusiness = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateBusiness)
+      return toast.error("You are not allowed to create businesses.");
     if (!bizName.trim()) return toast.error("Business name is required");
 
     const delegates =
@@ -92,6 +96,8 @@ export default function CreateWorkspaceDialog({
 
   const submitBranch = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageBranches)
+      return toast.error("You are not allowed to manage branches.");
     if (!branchName.trim()) return toast.error("Branch name is required");
     if (!getActiveBusinessId()) return toast.error("Choose a business first");
     if (!canAddBranch(branches.length, settings)) {

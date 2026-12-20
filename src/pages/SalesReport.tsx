@@ -600,7 +600,7 @@ export default function SalesReport() {
                 dateFormat={settings?.dateFormat ?? DEFAULT_DATE_FORMAT}
                 initials={initialsByCashier.get(canonCashierKey(s.cashierName)) || canonCashierName(s.cashierName).slice(0, 2).toUpperCase()}
                 canViewCosts={canViewCosts}
-                canVoid={can("sales.void")}
+                canVoid={can("sales.void") || can("pos.void")}
                 onClick={() => setViewSale(s)}
                 onVoid={() => {
                   const reason = window.prompt(

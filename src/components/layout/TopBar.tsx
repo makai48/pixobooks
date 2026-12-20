@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { formatDateTime } from "@/lib/utils";
 import { useState, useEffect } from "react";
 import BusinessSwitcher from "@/components/layout/BusinessSwitcher";
+import BranchSwitcher from "@/components/layout/BranchSwitcher";
 import OfflineIndicator from "@/components/layout/OfflineIndicator";
 import NotificationBell from "@/components/notifications/NotificationBell";
 
@@ -84,7 +85,8 @@ export default function TopBar({ onOpenMenu, collapsed, onToggleCollapse }: Prop
         </div>
       </div>
 <div className="flex items-center gap-2 md:gap-3 shrink-0">
-          <BusinessSwitcher />
+           <BusinessSwitcher />
+           <BranchSwitcher />
           <OfflineIndicator />
         <div className="hidden lg:flex items-center gap-2 text-xs text-ink-mute">
           <RefreshCw className="w-5 h-5" />

@@ -22,7 +22,7 @@ export function usePurchaseOrders() {
         let q = supabase
           .from("purchase_orders")
           .select(
-            "id,business_id,number,vendor,lines,subtotal,tax,total,status,expected_date,notes,created_by,created_by_name,created_at,updated_at,received_at,received_by,received_by_name,payment_status,payment_method,amount_paid,branch_id",
+             "id,business_id,number,vendor,supplier_agent_name,lines,subtotal,tax,total,status,expected_date,notes,created_by,created_by_name,created_at,updated_at,received_at,received_by,received_by_name,payment_status,payment_method,amount_paid,branch_id",
           )
           .order("created_at", { ascending: false })
           .range(offset, offset + 999);
@@ -44,6 +44,7 @@ export type POInput = {
   id?: string;
   number?: string;
   vendor: string;
+  supplierAgentName?: string | null;
   lines: POLine[];
   subtotal: number;
   tax: number;
@@ -90,6 +91,7 @@ export function useUpsertPO() {
       const payload: Record<string, unknown> = {
         number: po.number || `PO-${Date.now().toString(36).slice(-6).toUpperCase()}`,
         vendor: po.vendor,
+        supplier_agent_name: po.supplierAgentName || null,
         lines: po.lines,
         subtotal: po.subtotal,
         tax: po.tax,

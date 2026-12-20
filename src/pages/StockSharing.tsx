@@ -70,7 +70,10 @@ function stockValue(item: Item | undefined): string {
 
 export default function StockSharing() {
   const { can } = useAuth();
-  const canManage = can("inventory.edit") || can("settings.manage");
+  // The sharing grant works on its own; the inventory/settings umbrellas
+  // stay accepted for stored permission arrays.
+  const canManage =
+    can("stocksharing.manage") || can("inventory.edit") || can("settings.manage");
   const { data: settings } = useShopSettings();
   const {
     data: items = [],

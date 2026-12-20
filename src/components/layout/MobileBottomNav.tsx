@@ -29,13 +29,13 @@ type Tab = {
 // Suppliers, Held Tickets, Payroll History and Password Requests are
 // reached from within their parent tab's sub-navigation.
 const ALL_TABS: Tab[] = [
-  { to: "/", label: "POS", icon: ScanBarcode, perm: "pos.sell", end: true },
+  { to: "/", label: "POS", icon: ScanBarcode, perm: "pos.view", anyPerm: ["pos.sell"], end: true },
   { to: "/sales-report", label: "Sales", icon: ShoppingBag, perm: "sales.view" },
   { to: "/expenses", label: "Expenses", icon: Wallet, perm: "expenses.view" },
   { to: "/inventory", label: "Inventory", icon: Boxes, perm: "inventory.view" },
   { to: "/financial-statements", label: "Finance", icon: Landmark, perm: "finance.view", anyPerm: ["finance.cashbook.view", "finance.bank.view", "finance.bank.manage", "finance.bank.delete", "finance.pnl.view", "finance.orders.view", "finance.orders.manage", "finance.orders.delete"] },
   { to: "/client-billing", label: "Billing", icon: BookOpen, perm: "finance.view" },
-  { to: "/customers", label: "Customers", icon: Users, perm: "customers.manage" },
+  { to: "/customers", label: "Customers", icon: Users, perm: "customers.view", anyPerm: ["customers.manage"] },
   { to: "/statistics", label: "Stats", icon: BarChart3, perm: "stats.view" },
   { to: "/employees", label: "Team", icon: UserCog, perm: "employees.manage" },
 ];

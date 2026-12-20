@@ -63,6 +63,8 @@ export default function Customers() {
   const currency = settings?.currency || "USD";
   const canManage = can("customers.manage");
   const canLoyalty = can("loyalty.manage");
+  // Deleting a customer is its own grant, separate from editing.
+  const canDelete = can("customers.delete");
 
   const openCustomer = (c: Customer) => {
     if (canManage) {
@@ -216,30 +218,30 @@ export default function Customers() {
                       </button>
                     )}
                     {canManage && (
-                      <>
-                        <button
-                          onClick={() => {
-                            setEditCust(c);
-                            setModalOpen(true);
-                          }}
-                          className="h-7 w-7 md:h-8 md:w-8 p-0 inline-flex items-center justify-center rounded text-ink-mute hover:bg-paper"
-                          title="Edit customer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                        </button>
-                        <button
-                          onClick={() =>
-                            confirm(`Delete customer "${c.name}"?`) &&
-                            del.mutate(c.id, {
-                              onSuccess: () => toast.success("Customer deleted"),
-                            })
-                          }
-                          className="h-7 w-7 md:h-8 md:w-8 p-0 inline-flex items-center justify-center rounded text-danger hover:bg-danger/10"
-                          title="Delete customer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                        </button>
-                      </>
+                      <button
+                        onClick={() => {
+                          setEditCust(c);
+                          setModalOpen(true);
+                        }}
+                        className="h-7 w-7 md:h-8 md:w-8 p-0 inline-flex items-center justify-center rounded text-ink-mute hover:bg-paper"
+                        title="Edit customer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        onClick={() =>
+                          confirm(`Delete customer "${c.name}"?`) &&
+                          del.mutate(c.id, {
+                            onSuccess: () => toast.success("Customer deleted"),
+                          })
+                        }
+                        className="h-7 w-7 md:h-8 md:w-8 p-0 inline-flex items-center justify-center rounded text-danger hover:bg-danger/10"
+                        title="Delete customer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                      </button>
                     )}
                   </div>
                 </div>

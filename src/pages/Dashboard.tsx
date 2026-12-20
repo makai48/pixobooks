@@ -201,8 +201,11 @@ export default function Dashboard() {
   }, [viewMode]);
 
   const discountType = settings?.discount.type || "percentage";
-  const allowLineDiscount = settings?.discount.allowLine !== false;
-  const allowOrderDiscount = settings?.discount.allowOrder !== false;
+  // A discount changes what the shop charges, so it needs its own grant
+  // (`pos.discount`) on top of the shop's configuration.
+  const canDiscount = can("pos.discount");
+  const allowLineDiscount = canDiscount && settings?.discount.allowLine !== false;
+  const allowOrderDiscount = canDiscount && settings?.discount.allowOrder !== false;
 
   const categories = useMemo(() => {
     const derived = sellable.map((i) => i.category);
@@ -383,6 +386,8 @@ export default function Dashboard() {
     : { subtotal: 0, lineDiscountTotal: 0, orderDiscountValue: 0, tax: 0, total: 0 };
 
   const checkout = async (method: PaymentMethod, amountPaid?: number) => {
+    // The server enforces pos.sell too; refuse early with clear copy.
+    if (!can("pos.sell")) return toast.error("You are not allowed to ring up sales.");
     if (!cart.length) return toast.error("Cart is empty");
     if (cart.some((l) => l.qty <= 0))
       return toast.error("One or more items have a blank / zero quantity — fix them before checkout");

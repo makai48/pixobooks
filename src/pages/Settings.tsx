@@ -128,9 +128,16 @@ export default function SettingsPage() {
   // Destructive and deliberately not implied by `settings.export`: a manager
   // who can download a backup should not be able to erase the ledger.
   const canWipe = can("settings.wipe") || can("settings.manage");
+  // Branch editing is its own grant; shop-identity access stays the umbrella.
+  const canBranches = can("settings.branches") || can("branches.manage") || canShop;
+  // Importing data and running cloud backups are separate grants from a
+  // plain data export (both can overwrite or delete stored rows).
+  const canImport = can("settings.import") || can("settings.manage");
+  const canBackups = can("settings.backups") || can("settings.manage");
   const anyAccess =
     canShop || canReceipt || canInvoice || canPrinter || canLoyalty ||
-    canTaxes || canTheme || canDiscount || canCategories || canExport || canWipe;
+    canTaxes || canTheme || canDiscount || canCategories || canExport ||
+    canWipe || canBranches || canImport || canBackups;
 
   const sectionPerm: Record<string, boolean> = {
     business: canShop,
@@ -139,10 +146,10 @@ export default function SettingsPage() {
     docs: canReceipt || canInvoice,
     hardware: canPrinter,
     discounts: canDiscount || canLoyalty,
-    branches: canShop,
+    branches: canBranches,
     theme: canTheme,
     billing: canShop,
-    export: canExport || canWipe,
+    export: canExport || canWipe || canImport || canBackups,
   };
   const visibleSections = SECTIONS.filter((s) => sectionPerm[s.id]);
   const visibleIds = visibleSections.map((s) => s.id).join("|");

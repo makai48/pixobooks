@@ -86,6 +86,19 @@ describe("stockInSaleUnit", () => {
     expect(stockInSaleUnit(opts({ stock: Number.NaN })).whole).toBe(0);
   });
 
+  it("shows the sale unit at factor 1 under a different code (sheets vs pc)", () => {
+    // ArtBoard regression: base pc, sale sheets, 1 sheet = 1 pc.
+    expect(
+      stockInSaleUnit({ stock: 111, saleUom: "sheets", baseUom: "pc", conversions: [{ fromUnit: "sheets", toUnit: "pc", factor: 1 }] }),
+    ).toEqual({ whole: 111, unit: "sheets", remainder: 0, remainderUnit: "pc" });
+  });
+
+  it("keeps the base fallback when the sale unit is smaller (factor < 1)", () => {
+    expect(
+      stockInSaleUnit({ stock: 736.5, saleUom: "page", baseUom: "sheet", conversions: [{ fromUnit: "page", toUnit: "sheet", factor: 0.5 }] }),
+    ).toEqual({ whole: 736.5, unit: "sheet", remainder: 0, remainderUnit: "sheet" });
+  });
+
   it("does not lose a pack to floating point", () => {
     expect(stockInSaleUnit(opts({ stock: 119.999999 })).whole).toBe(5);
   });

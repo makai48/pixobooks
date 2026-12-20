@@ -38,6 +38,10 @@ export default function ReceivePOModal({ po, onClose }: Props) {
   // receive: they enter amounts blind and the settlement RPC judges the real
   // balance inside its transaction.
   const canSeeBalances = can("finance.channels.view") || can("settings.manage");
+  // Receiving stock (po.receive) and paying for it (po.settle) are separate
+  // rights; the finance settlement umbrellas stay accepted.
+  const canSettle =
+    can("po.settle") || can("finance.supplierPay") || can("finance.settle");
   const { data: settings } = useShopSettings();
   const { data: items = [] } = useItems();
   const titleId = useId();
@@ -118,7 +122,9 @@ export default function ReceivePOModal({ po, onClose }: Props) {
       channel.kind === "mobile_money"
         ? mobileMoneyLabel(channel)
         : channel.name,
-    amount: channelAmounts[channel.id] ?? 0,
+    // Without po.settle nothing can be allocated: the receipt is recorded
+    // and the whole value stays as supplier credit.
+    amount: canSettle ? channelAmounts[channel.id] ?? 0 : 0,
     available: canSeeBalances ? channel.balance : null,
   }));
   const settlementCheck = validateSettlement(receiptValue, activeAllocations);
@@ -413,6 +419,12 @@ export default function ReceivePOModal({ po, onClose }: Props) {
               <div className="rounded border border-danger/30 bg-danger/5 p-2 text-xs text-danger">
                 No active payment channels are available. Apply the supplier
                 settlement migration or reactivate a channel before receiving.
+              </div>
+            ) : !canSettle ? (
+              <div className="rounded border border-line bg-paper/60 p-2 text-xs text-ink-soft">
+                You can record this receipt, but paying it needs the
+                <strong> po.settle </strong>
+                permission. The full value will be kept as supplier credit.
               </div>
             ) : (
               <div className="space-y-2">

@@ -14,7 +14,12 @@ import GlassSelect from "@/components/ui/GlassSelect";
 import AmountInput from "@/components/ui/AmountInput";
 import MoneyText from "@/components/ui/MoneyText";
 import VendorSelect from "@/components/features/suppliers/VendorSelect";
-import { relatedUoms, validateTransactionQty, convertQuantity } from "@/lib/uom";
+import {
+  relatedUoms,
+  validateTransactionQty,
+  convertQuantity,
+} from "@/lib/uom";
+import { purchaseUnitCost } from "@/lib/purchasePricing";
 import type { Item, POLine, POStatus, PurchaseOrder } from "@/types";
 import { toErrorMessage } from "@/lib/utils";
 import { useDialogA11y } from "@/lib/useDialogA11y";
@@ -108,6 +113,7 @@ export default function POModal({
     [allMaterials, vendor, selectedSupplier],
   );
   const [expected, setExpected] = useState("");
+  const [supplierAgentName, setSupplierAgentName] = useState("");
   const [status, setStatus] = useState<POStatus>("draft");
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("");
@@ -120,6 +126,7 @@ export default function POModal({
     if (po) {
       setVendor(po.vendor);
       setExpected(po.expectedDate || "");
+      setSupplierAgentName(po.supplierAgentName || "");
       setStatus(po.status);
       setNotes(po.notes || "");
       setPaymentMethod(po.paymentMethod || "");
@@ -209,8 +216,34 @@ export default function POModal({
       materialId: matId,
       name: m.name,
       unit: m.purchaseUnit || m.baseUnit,
-      unitCost: m.cost,
+      unitCost: purchaseUnitCost(m, m.purchaseUnit || m.baseUnit, conversions, uoms),
     });
+  };
+
+  /**
+   * Item costs are stored in costUom (normally the item's base UOM). A PO
+   * line is quoted in its selected ordering UOM, so convert the preset cost
+   * into that UOM before showing it. A missing conversion deliberately falls
+   * back to the stored value: the buyer can still correct it manually.
+   */
+  const changeLineUnit = (idx: number, unit: string) => {
+    const current = lines[idx];
+    const mat = current?.materialId
+      ? allMaterials.find((item) => item.id === current.materialId)
+      : undefined;
+    if (!current || !mat) {
+      updateLine(idx, { unit });
+      return;
+    }
+    const previousUnit = current.unit || mat.purchaseUnit || mat.baseUnit;
+    const previousAutoCost = purchaseUnitCost(mat, previousUnit, conversions, uoms);
+    const nextAutoCost = purchaseUnitCost(mat, unit, conversions, uoms);
+    // Preserve a buyer's deliberate override. A catalog-derived cost follows
+    // the UOM so changing from carton to piece remains useful by default.
+    const cost = Math.abs(current.unitCost - previousAutoCost) < 0.000001
+      ? nextAutoCost
+      : current.unitCost;
+    updateLine(idx, { unit, unitCost: cost });
   };
 
   const subtotal = lines.reduce((s, l) => s + l.qty * l.unitCost, 0);
@@ -269,6 +302,7 @@ export default function POModal({
         id: po?.id,
         number: po?.number,
         vendor: vendor.trim(),
+        supplierAgentName: supplierAgentName.trim() || null,
         expectedDate: expected || null,
         status,
         notes: notes || null,
@@ -324,7 +358,7 @@ export default function POModal({
           onSubmit={save}
           className="flex-1 overflow-auto p-2.5 md:p-5 space-y-2 md:space-y-5"
         >
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-1.5 md:gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 md:gap-3">
             <div className="col-span-2">
               <label htmlFor="po-vendor" className="label text-[9px] md:text-xs">Vendor</label>
               <VendorSelect
@@ -335,6 +369,16 @@ export default function POModal({
                 autoFocus
               />
             </div>
+            <label htmlFor="po-supplier-agent" className="label text-[9px] md:text-xs">
+              Supplier agent / staff
+              <input
+                id="po-supplier-agent"
+                value={supplierAgentName}
+                onChange={(e) => setSupplierAgentName(e.target.value)}
+                placeholder="Person handling this order"
+                className="input mt-1"
+              />
+            </label>
             <div>
               <label htmlFor="po-status" className="label text-[9px] md:text-xs">Status</label>
               <GlassSelect
@@ -478,7 +522,7 @@ export default function POModal({
                           />
                           <GlassSelect
                             value={l.unit ?? ""}
-                            onChange={(v) => updateLine(idx, { unit: v })}
+                            onChange={(v) => changeLineUnit(idx, v)}
                             ariaLabel={`Order unit for ${lineName} (cost applies per this unit)`}
                             options={unitChoices}
                             className="input select-glass input-sm w-[52px] shrink-0 px-1 text-[11px]"
@@ -526,7 +570,7 @@ export default function POModal({
                         </div>
                         <GlassSelect
                           value={l.unit ?? ""}
-                          onChange={(v) => updateLine(idx, { unit: v })}
+                          onChange={(v) => changeLineUnit(idx, v)}
                           ariaLabel={`Order unit for ${lineName} (cost applies per this unit)`}
                           options={unitChoices}
                           className="input select-glass col-span-2 text-xs"

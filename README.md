@@ -2,6 +2,8 @@
 
 PixoBooks is an all-in-one cloud-based business management SaaS for SMEs, integrating point-of-sale (POS), inventory, finance, HR, payroll, reporting, and business intelligence. It helps businesses manage operations, automate processes, gain real-time insights, and make smarter decisions to drive growth—anytime, anywhere.
 
+Purchase orders use each item's configured purchase UOM and automatically convert catalog cost into the selected ordering UOM while keeping both fields editable. Saved orders can be printed or saved as branded ISO A4 PDFs with ordering and supplier details, supplier agent, line totals, and the total amount in words.
+
 The app is built with Vite, React, TypeScript, Tailwind CSS, and Supabase (Postgres, Auth, and Edge Functions). It is designed for offline-capable POS and business workflows across retail, services, wholesale, and other growing businesses.
 
 ## Setup

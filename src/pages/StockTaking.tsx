@@ -77,7 +77,7 @@ const MOVEMENT_TONE: Record<StockMovementSourceType, string> = {
  * natively as a spreadsheet on all platforms.
  */
 export default function StockTaking() {
-  const { profile, user, can } = useAuth();
+  const { profile, user, can, canViewCosts } = useAuth();
   const actor = useMemo(() => resolveActor(profile, user), [profile, user]);
   const { data: items = [], isLoading: itemsLoading } = useItems();
   const { data: sales = [] } = useSales(0);
@@ -129,7 +129,11 @@ export default function StockTaking() {
     return y;
   }, [now]);
 
-  const canAdjust = can("inventory.adjust") || can("inventory.edit");
+  // Counting (sheet, print, summary) and applying counted quantities to stock
+  // are separate rights; the inventory umbrellas remain accepted.
+  const canCount =
+    can("stocktake.count") || can("inventory.adjust") || can("inventory.edit");
+  const canAdjust = can("stocktake.apply") || can("inventory.adjust");
 
   const categories = useMemo(
     () => Array.from(new Set(items.map((i) => i.category))).sort(),
@@ -411,11 +415,10 @@ export default function StockTaking() {
           "Sold",
           "Adjustments (net)",
           "Closing Qty",
-          "Unit Cost",
-          "Opening Value",
-          "Purchases Value",
-          "Sold Value",
-          "Closing Value",
+          // Cost-derived columns are withheld unless the user is cleared.
+          ...(canViewCosts
+            ? ["Unit Cost", "Opening Value", "Purchases Value", "Sold Value", "Closing Value"]
+            : []),
         ],
         ...filteredRows.map((r) => {
           const net = r.adjustPositive - r.adjustNegative;
@@ -429,11 +432,15 @@ export default function StockTaking() {
             r.sold.toString(),
             net.toString(),
             r.closing.toString(),
-            r.item.cost.toFixed(2),
-            (r.opening * r.item.cost).toFixed(2),
-            r.receivedValue.toFixed(2),
-            r.soldValue.toFixed(2),
-            (r.closing * r.item.cost).toFixed(2),
+            ...(canViewCosts
+              ? [
+                  r.item.cost.toFixed(2),
+                  (r.opening * r.item.cost).toFixed(2),
+                  r.receivedValue.toFixed(2),
+                  r.soldValue.toFixed(2),
+                  (r.closing * r.item.cost).toFixed(2),
+                ]
+              : []),
           ];
         }),
       ];
@@ -625,11 +632,19 @@ export default function StockTaking() {
             ariaLabel="Report actions"
             options={[
               { value: "", label: "Actions…" },
-              { value: "summary", label: "Summary CSV" },
-              { value: "adjustments", label: "Adjustments CSV" },
-              { value: "worksheet", label: "Count sheet" },
-              { value: "print", label: "Print sheet" },
-              ...(canAdjust ? [{ value: "upload", label: "Upload counts" }] : []),
+              ...(canCount
+                ? [
+                    { value: "summary", label: "Summary CSV" },
+                    { value: "worksheet", label: "Count sheet" },
+                    { value: "print", label: "Print sheet" },
+                  ]
+                : []),
+              ...(canAdjust
+                ? [
+                    { value: "adjustments", label: "Adjustments CSV" },
+                    { value: "upload", label: "Upload counts" },
+                  ]
+                : []),
             ]}
             className="input input-sm select-glass max-md:px-1.5 shrink-0"
           />
@@ -730,7 +745,8 @@ export default function StockTaking() {
         </div>
       </div>
 
-      {/* Summary tiles */}
+      {/* Summary tiles - value tiles are cost data, withheld unless cleared */}
+      {canViewCosts && (
       <div className="grid grid-cols-3 md:grid-cols-6 gap-1.5 md:gap-2">
         <StatCard
           label="Opening"
@@ -767,6 +783,7 @@ export default function StockTaking() {
           tone={Math.abs(totals.variance) < 0.01 ? "success" : "danger"}
         />
       </div>
+      )}
 
       {/* Filters */}
       <div className={cn("paper-card p-2.5 md:p-3 grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:grid-cols-4 items-center md:items-end gap-x-1.5 gap-y-1.5 md:gap-3", !filtersOpen && "max-md:hidden")}>
@@ -833,8 +850,12 @@ export default function StockTaking() {
                 <th className="p-1.5 text-right hidden md:table-cell">Sold</th>
                 <th className="p-1.5 text-right hidden md:table-cell">Adjust</th>
                 <th className="p-1.5 text-right">Closing</th>
-                <th className="p-1.5 text-right hidden lg:table-cell">Unit cost</th>
-                <th className="p-1.5 text-right">Value</th>
+                {canViewCosts && (
+                  <>
+                    <th className="p-1.5 text-right hidden lg:table-cell">Unit cost</th>
+                    <th className="p-1.5 text-right">Value</th>
+                  </>
+                )}
                 {canAdjust && <th className="p-1.5 pr-2 md:pr-3"></th>}
               </tr>
             </thead>
@@ -884,12 +905,16 @@ export default function StockTaking() {
                       <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs font-semibold whitespace-nowrap">
                         {formatQuantity(r.closing)}
                       </td>
-                      <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs whitespace-nowrap hidden lg:table-cell">
-                        {formatCurrency(r.item.cost, currency)}
-                      </td>
-                      <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs font-bold whitespace-nowrap">
-                        {formatMoney(r.closing * r.item.cost, currency)}
-                      </td>
+                      {canViewCosts && (
+                        <>
+                          <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs whitespace-nowrap hidden lg:table-cell">
+                            {formatCurrency(r.item.cost, currency)}
+                          </td>
+                          <td className="p-1 md:p-2 text-right num text-[10px] md:text-xs font-bold whitespace-nowrap">
+                            {formatMoney(r.closing * r.item.cost, currency)}
+                          </td>
+                        </>
+                      )}
                       {canAdjust && (
                         <td className="p-1 pr-2 md:p-2 md:pr-3 text-right">
                           <button

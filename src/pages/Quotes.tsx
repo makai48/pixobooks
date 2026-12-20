@@ -46,9 +46,10 @@ const STATUS_COLORS: Record<QuoteStatus, string> = {
 };
 
 export default function Quotes() {
-  const { can, profile, isAdmin, isAppAdmin } = useAuth();
-  const canDeleteQuote =
-    isAdmin || isAppAdmin || (profile?.role || "").toLowerCase() === "admin";
+  const { can, profile } = useAuth();
+  // Deleting a quote is its own grant (admins bypass inside can()), never a
+  // hardcoded role check.
+  const canDeleteQuote = can("quotes.delete");
   const { data: quotes = [], isLoading, isError, error, refetch } = useQuotes();
   const { data: settings } = useShopSettings();
   const { data: items = [] } = useItems();
@@ -125,6 +126,17 @@ export default function Quotes() {
       toast.error(toErrorMessage(err, "Order failed"));
     }
   };
+
+  if (!can("quotes.view") && !can("quotes.manage")) {
+    return (
+      <div className="p-6">
+        <div className="paper-card mx-auto max-w-md p-6 text-center text-sm text-ink-soft">
+          You are not allowed to view quotes. Ask an administrator for
+          quotes access.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-2.5 md:p-6 space-y-2 md:space-y-4">

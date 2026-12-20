@@ -276,6 +276,28 @@ describe("POModal", () => {
     expect(screen.getByRole("button", { name: "Select supplier..." }).textContent).toContain("Acme Ltd");
   });
 
+  it("loads the saved supplier agent into the editable PO field", () => {
+    const saved = {
+      id: "po-agent",
+      number: "PO-AGENT",
+      vendor: "Acme Ltd",
+      supplierAgentName: "Morgan Buyer",
+      status: "draft",
+      lines: [],
+      subtotal: 0,
+      tax: 0,
+      total: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    } as unknown as PurchaseOrder;
+
+    render(<POModal po={saved} onClose={() => undefined} />);
+
+    expect(
+      (screen.getByLabelText("Supplier agent / staff") as HTMLInputElement).value,
+    ).toBe("Morgan Buyer");
+  });
+
   it("refuses to save while any line still has an empty field", () => {
     render(<POModal po={null} onClose={() => undefined} />);
     chooseVendor();

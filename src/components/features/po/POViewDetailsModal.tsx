@@ -1,10 +1,14 @@
-import { useId } from "react";
-import { X, PackageCheck, ShoppingBag, AlertCircle } from "lucide-react";
+import { useCallback, useId, useState } from "react";
+import { X, PackageCheck, ShoppingBag, AlertCircle, Printer } from "lucide-react";
 import type { PurchaseOrder } from "@/types";
 import { useShopSettings } from "@/hooks/useShopSettings";
+import { useSuppliers } from "@/hooks/useSuppliers";
+import { useAuth } from "@/hooks/useAuth";
 import { cn, formatCurrency, formatDate, formatQuantity } from "@/lib/utils";
 import { useDialogA11y } from "@/lib/useDialogA11y";
 import MoneyText from "@/components/ui/MoneyText";
+import POPrintableDocument from "./POPrintableDocument";
+import { canSeeSupplierContacts } from "@/lib/fieldVisibility";
 
 /**
  * Read-only PO details modal — displays every ordered line side-by-side
@@ -20,8 +24,15 @@ export default function POViewDetailsModal({
   onClose: () => void;
 }) {
   const { data: settings } = useShopSettings();
+  const { data: suppliers = [] } = useSuppliers();
+  const { can, profile, user } = useAuth();
+  const [printing, setPrinting] = useState(false);
   const titleId = useId();
   const panelRef = useDialogA11y<HTMLDivElement>(onClose);
+  const finishPrinting = useCallback(() => setPrinting(false), []);
+  const supplier = suppliers.find(
+    (candidate) => candidate.name.trim().toLowerCase() === po.vendor.trim().toLowerCase(),
+  );
 
   const totals = po.lines.reduce(
     (acc, l) => {
@@ -74,9 +85,19 @@ export default function POViewDetailsModal({
               )}
             </div>
           </div>
-          <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0" aria-label="Close purchase order details" title="Close">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setPrinting(true)}
+              className="btn btn-outline btn-sm min-h-11 md:min-h-8"
+               title="Print or save this purchase order as PDF"
+            >
+              <Printer className="w-4 h-4" />
+               <span className="hidden sm:inline">Print / Save PDF</span>
+            </button>
+            <button onClick={onClose} className="btn btn-ghost h-9 w-9 p-0" aria-label="Close purchase order details" title="Close">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-5 space-y-4 overflow-auto scroll-lined">
@@ -215,11 +236,25 @@ export default function POViewDetailsModal({
         </div>
 
         <div className="p-4 border-t flex justify-end gap-2">
+          <button onClick={() => setPrinting(true)} className="btn btn-outline min-h-11 md:min-h-9">
+             <Printer className="w-4 h-4" /> Print / Save PDF
+          </button>
           <button onClick={onClose} className="btn btn-primary">
             Close
           </button>
         </div>
       </div>
+      {printing && (
+        <POPrintableDocument
+          po={po}
+          settings={settings}
+          supplier={supplier}
+          orderingStaff={profile?.name || po.createdByName}
+          staffEmail={user?.email}
+          showSupplierContacts={canSeeSupplierContacts(can)}
+          onDone={finishPrinting}
+        />
+      )}
     </div>
   );
 }
